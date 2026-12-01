@@ -1,5 +1,54 @@
 # Verso: An Authoring Tool for Lean
 
+## About this fork
+
+This repository is a fork of
+[leanprover/verso](https://github.com/leanprover/verso). It adds a small
+number of changes to the manual genre's HTML output. Everything below this
+section is the upstream README and describes the upstream project.
+
+**Branch to use:** `release/v4.36.0`, the default branch. It is upstream's
+`v4.36.0` tag plus the changes listed here, and it builds with Lean
+`v4.36.0`. The `sbs` branch holds the same kind of changes on the older
+Lean 4.35 line; it is kept because older commits of the projects below
+pin it. `main` follows upstream's `main` and carries no fork changes.
+
+To use this fork, require it from this repository instead of upstream:
+
+```toml
+[[require]]
+name = "verso"
+git = "https://github.com/eric-vergo/verso"
+rev = "release/v4.36.0"
+```
+
+**Changes compared with upstream** (manual genre, HTML output):
+
+- A dark theme for manual pages. Pages follow the reader's system colour
+  scheme, and a control at the foot of the table of contents chooses light,
+  dark or automatic.
+- The Markdown renderer that docstrings use is shipped with the generated site,
+  so pages no longer load it from a CDN.
+- Raw inline HTML in a docstring is shown as text instead of making the build
+  fail.
+- The find page keeps its title when no name is given.
+- A page's title carries its part's id, so links to the page's tag resolve.
+
+The changes are written to be offered upstream: each one is a small, separate
+commit in upstream's style, and most of them come with tests in upstream's
+test suites.
+
+**Projects that use this fork:**
+[IDEiL](https://github.com/eric-vergo/IDEIL),
+[LeAnTeX](https://github.com/eric-vergo/LeAnTeX),
+[PILean](https://github.com/eric-vergo/PILean),
+[TDCSG](https://github.com/eric-vergo/TDCSG),
+[Rokicki-s-Constant](https://github.com/eric-vergo/Rokicki-s-Constant) and the
+fork of [verso-blueprint](https://github.com/eric-vergo/verso-blueprint).
+Their current versions pin `release/v4.36.0`.
+
+## Upstream README
+
 If this is your first time looking at Verso, please see
 [the project's website](https://verso.lean-lang.org) for an
 introduction.
