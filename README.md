@@ -10,8 +10,8 @@ section is the upstream README and describes the upstream project.
 **Branch to use:** `release/v4.36.0`, the default branch. It is upstream's
 `v4.36.0` tag plus the changes listed here, and it builds with Lean
 `v4.36.0`. The `sbs` branch holds the same kind of changes on the older
-Lean 4.35 line; it is kept because existing projects still pin it. `main`
-follows upstream's `main` and carries no fork changes.
+Lean 4.35 line; it is kept because older commits of the projects below
+pin it. `main` follows upstream's `main` and carries no fork changes.
 
 To use this fork, require it from this repository instead of upstream:
 
@@ -42,9 +42,10 @@ test suites.
 [IDEiL](https://github.com/eric-vergo/IDEIL),
 [LeAnTeX](https://github.com/eric-vergo/LeAnTeX),
 [PILean](https://github.com/eric-vergo/PILean),
+[TDCSG](https://github.com/eric-vergo/TDCSG),
 [Rokicki-s-Constant](https://github.com/eric-vergo/Rokicki-s-Constant) and the
 fork of [verso-blueprint](https://github.com/eric-vergo/verso-blueprint).
-LeAnTeX and PILean's manual still pin the Lean 4.35 line (`sbs`).
+Their current versions pin `release/v4.36.0`.
 
 ## Upstream README
 
