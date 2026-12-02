@@ -9,7 +9,9 @@ section is the upstream README and describes the upstream project.
 
 **Branch to use:** `release/v4.36.0`, the default branch. It is upstream's
 `v4.36.0` tag plus the changes listed here, and it builds with Lean
-`v4.36.0`. The `sbs` branch holds the same kind of changes on the older
+`v4.36.0`. It also carries upstream's commit d56e6c92 ("fix: harden the
+permalink page and search highlighting"), merged from upstream's
+`v4.35.0-patch1` tag. The `sbs` branch holds the same kind of changes on the older
 Lean 4.35 line; it is kept because older commits of the projects below
 pin it. `main` follows upstream's `main` and carries no fork changes.
 
