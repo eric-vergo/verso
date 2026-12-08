@@ -9,10 +9,11 @@ section is the upstream README and describes the upstream project.
 
 **Branch to use:** `release/v4.36.0`, the default branch. It is upstream's
 `v4.36.0` tag plus the changes listed here, and it builds with Lean
-`v4.36.0`. It also carries upstream's commit d56e6c92 ("fix: harden the
-permalink page and search highlighting"), merged from upstream's
-`v4.35.0-patch1` tag. The `sbs` branch holds the same kind of changes on the older
-Lean 4.35 line; it is kept because older commits of the projects below
+`v4.36.0`. Its history also contains upstream's commit d56e6c92 ("fix:
+harden the permalink page and search highlighting") from upstream's
+`v4.35.0-patch1` tag; this branch's copies of the files that commit changes
+are the same as `v4.36.0`'s, apart from the find page change listed below.
+The `sbs` branch holds the same kind of changes on the older Lean 4.35 line; it is kept because older commits of the projects below
 pin it. `main` follows upstream's `main` and carries no fork changes.
 
 To use this fork, require it from this repository instead of upstream:
@@ -29,8 +30,6 @@ rev = "release/v4.36.0"
 - A dark theme for manual pages. Pages follow the reader's system colour
   scheme, and a control at the foot of the table of contents chooses light,
   dark or automatic.
-- The Markdown renderer that docstrings use is shipped with the generated site,
-  so pages no longer load it from a CDN.
 - Raw inline HTML in a docstring is shown as text instead of making the build
   fail.
 - The find page keeps its title when no name is given.
@@ -47,7 +46,7 @@ test suites.
 [TDCSG](https://github.com/eric-vergo/TDCSG),
 [Rokicki-s-Constant](https://github.com/eric-vergo/Rokicki-s-Constant) and the
 fork of [verso-blueprint](https://github.com/eric-vergo/verso-blueprint).
-Their current versions pin `release/v4.36.0`.
+Their current versions pin revisions of `release/v4.36.0`.
 
 ## Upstream README
 
