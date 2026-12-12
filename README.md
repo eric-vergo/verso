@@ -13,8 +13,9 @@ section is the upstream README and describes the upstream project.
 harden the permalink page and search highlighting") from upstream's
 `v4.35.0-patch1` tag; this branch's copies of the files that commit changes
 are the same as `v4.36.0`'s, apart from the find page change listed below.
-The `sbs` branch holds the same kind of changes on the older Lean 4.35 line; it is kept because older commits of the projects below
-pin it. `main` follows upstream's `main` and carries no fork changes.
+The `sbs` branch holds the same kind of changes on the older Lean 4.35
+line; it is kept because older commits of the projects below pin it.
+`main` follows upstream's `main` and carries no fork changes.
 
 To use this fork, require it from this repository instead of upstream:
 
