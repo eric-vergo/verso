@@ -45,8 +45,10 @@ search box):
   a reader's saved width and theme before the first paint, and the find
   page's script are files of the site, copied from `static-web/` (the
   docstring stylesheet, whose rules are generated, is written from Lean).
-  The contents' backdrop gets its click handler from `toc-resize.js`. The
-  one inline script left, which adds a missing trailing slash to a page's
+  Tippy, which shows the hovers, is loaded in its build that adds no style
+  element to the page, with its stylesheet as a file. The contents'
+  backdrop gets its click handler from `toc-resize.js`. The one inline
+  script left, which adds a missing trailing slash to a page's
   address and cannot work as a file, is turned off by the HTML option
   `trailingSlashRedirect := false`.
 - The search index (`searchIndex.json` and its buckets), the cross-references

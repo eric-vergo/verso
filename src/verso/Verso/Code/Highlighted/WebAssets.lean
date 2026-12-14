@@ -20,3 +20,12 @@ def tippy := include_str "../../../../../vendored-js/tippy/tippy-bundle.umd.min.
 def tippy.map := include_str "../../../../../vendored-js/tippy/tippy-bundle.umd.min.js.map.json"
 
 def tippy.border.css := include_str "../../../../../vendored-js/tippy/border.css"
+
+/-- Tippy without its stylesheet, which the bundle (`tippy`) adds to the page as a `style` element
+when it loads; a page that loads this build links `tippy.css` instead. -/
+def tippy.headless := include_str "../../../../../vendored-js/tippy/tippy.umd.min.js"
+
+def tippy.headless.map := include_str "../../../../../vendored-js/tippy/tippy.umd.min.js.map.json"
+
+/-- The stylesheet that the bundle of Tippy adds to the page itself. -/
+def tippy.css := include_str "../../../../../vendored-js/tippy/tippy.css"

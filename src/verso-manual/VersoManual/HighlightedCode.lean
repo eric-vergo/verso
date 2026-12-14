@@ -34,13 +34,22 @@ public def popperJs : JsFile where
     contents := popper.map
   }
 
+/--
+Tippy, in the build that does not add its stylesheet to the page as a `style` element when it loads
+(`tippyCoreCss` is that stylesheet as a file), so that a page needs no inline style for it.
+-/
 public def tippyJs : JsFile where
-  filename := "tippy-bundle.umd.min.js"
-  contents := tippy
+  filename := "tippy.umd.min.js"
+  contents := tippy.headless
   sourceMap? := some {
-    filename := "tippy-bundle.umd.min.js.map"
-    contents := tippy.map
+    filename := "tippy.umd.min.js.map"
+    contents := tippy.headless.map
   }
+
+/-- Tippy's own stylesheet. -/
+public def tippyCoreCss : CssFile where
+  filename := "tippy.css"
+  contents := tippy.css
 
 public def tippyCss : CssFile where
   filename := "tippy-border.css"
@@ -64,7 +73,7 @@ include math.
 public def highlightAssets : HtmlAssets where
   features := {.KaTeX}
   extraJsFiles := { popperJs, tippyJs, highlightedCodeJs }
-  extraCssFiles := { tippyCss, highlightedCodeCss }
+  extraCssFiles := { tippyCoreCss, tippyCss, highlightedCodeCss }
   licenseInfo := { tippy.js, popper.js }
 
 public instance : CanHighlightCode BlockDescr where
