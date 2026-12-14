@@ -9,6 +9,7 @@ public import VersoManual.Basic
 public import Verso.Doc.ArgParse
 public import Verso.Doc.Elab
 public meta import Verso.Doc.Elab.Block
+import VersoManual.WebAssets
 
 public section
 
@@ -135,35 +136,7 @@ block_extension Block.table (columns : Nat) (header : Bool) (tag : Option String
         reportError "Malformed table"
         return .empty
 
-  extraCss := [
-r##"
-table.tabular {
-  margin: auto;
-  border-spacing: 1rem;
-}
-table.tabular.left-align {
-  margin-right: auto;
-  margin-left: 0;
-}
-table.tabular.center-align {
-  margin: auto;
-}
-table.tabular.right-align {
-  margin-left auto;
-  margin-right: 0;
-}
-table.tabular td, table.tabular th {
-  text-align: left;
-  vertical-align: top;
-}
-table.tabular td > p:first-child, table.tabular th > p:first-child {
-  margin-top: 0;
-}
-table.tabular td > p:last-child, table.tabular th > p:first-child {
-  margin-bottom: 0;
-}
-"##
-  ]
+  extraCssFiles := {tableCss}
 
 section
 variable [Monad m] [MonadInfoTree m] [MonadLiftT CoreM m] [MonadEnv m] [MonadError m] [MonadFileMap m]

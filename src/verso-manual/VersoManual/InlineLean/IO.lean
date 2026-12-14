@@ -22,6 +22,7 @@ public import VersoManual.InlineLean.Scopes
 public import VersoManual.InlineLean.IO.Context
 public meta import VersoManual.InlineLean.IO.Context
 public import VersoManual.InlineLean.Block
+import VersoManual.WebAssets
 
 public section
 
@@ -105,72 +106,6 @@ meta def exampleFile : CodeBlockExpanderOf ExampleFileConfig
       `(Block.concat #[])
 
 
-private def exampleFileCss :=
-r#"
-.example-file {
-  white-space: normal;
-  font-family: var(--verso-structure-font-family);
-  margin: 1rem;
-  width: fit-content;
-  border: 1px solid var(--verso-border-color, #ddd);
-  padding: 0.5rem;
-
-  /* These are necessary for the container to behave nicely on mobile */
-  overflow-x: auto;
-  max-width: 100%;
-  box-sizing: border-box;
-}
-.example-file::before {
-  counter-reset: linenumber;
-}
-.example-file > .line {
-  display: block;
-  white-space: pre;
-  counter-increment: linenumber;
-  font-family: var(--verso-code-font-family);
-}
-.example-file > .line::before {
-  -webkit-user-select: none;
-  display: inline-block;
-  content: counter(linenumber);
-  border-right: 1px solid var(--verso-border-color, #ddd);
-  width: 2em;
-  padding-right: 0.25em;
-  margin-right: 0.25em;
-  font-family: var(--verso-code-font-family);
-  text-align: right;
-}
-.example-file > .line::after {
-  -webkit-user-select: none;
-  display: inline-block;
-  content: "⏎";
-  opacity: 0;
-}
-.example-file > .line:hover::after {
-  opacity: 1;
-}
-.example-file > .line:hover, .example-file > .line:hover::before {
-  background-color: var(--verso-code-hover-bg-color, #eee);
-}
-.example-file > .empty {
-  display: block;
-  white-space: pre;
-  font-family: var(--verso-code-font-family);
-  font-style: italic;
-}
-.example-file > .empty::before {
-  -webkit-user-select: none;
-  display: inline-block;
-  content: "";
-  border-right: 1px solid var(--verso-border-color, #ddd);
-  width: 2em;
-  padding-right: 0.25em;
-  margin-right: 0.25em;
-  font-family: var(--verso-code-font-family);
-  text-align: right;
-}
-"#
-
 section
 open Verso.Output Html
 private def exampleFileHtmlWrapper (descr : Html) (content : Html) : Html := html%{
@@ -204,7 +139,7 @@ block_extension Block.exampleLeanFile (filename : String) where
     pure <| .seq #[.raw "\\begin{FileVerbatim}[label={", descr, .raw "}]\n",
     (← Verso.Doc.TeX.withBlocksNotAsParagraphs <| blocks.mapM goB), .raw "\n\\end{FileVerbatim}\n" ]
 
-  extraCss := [exampleFileCss]
+  extraCssFiles := {exampleFileCss}
   toHtml := open Verso.Output Html in
     some <| fun _ goB _ data blocks => do
       let .str filename := data
@@ -244,7 +179,7 @@ def Block.exampleFile.descr : BlockDescr := withHighlighting {
         pure <| .seq #[.raw "\\begin{FileVerbatim}[label={", descr, .raw "}]\n", .raw str, .raw "\n\\end{FileVerbatim}\n" ]
 
 
-  extraCss := [exampleFileCss]
+  extraCssFiles := {exampleFileCss}
   toHtml :=
     open Verso.Output Html in
     some <| fun _ _ _ data blocks => do

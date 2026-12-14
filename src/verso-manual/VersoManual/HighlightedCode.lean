@@ -46,16 +46,25 @@ public def tippyCss : CssFile where
   filename := "tippy-border.css"
   contents := tippy.border.css
 
+/-- The stylesheet of highlighted Lean code. -/
+public def highlightedCodeCss : CssFile where
+  filename := "highlighted-code.css"
+  contents := ⟨highlightingStyle⟩
+
+/-- The script that shows the hovers of highlighted Lean code. -/
+public def highlightedCodeJs : JsFile where
+  filename := "highlighted-code.js"
+  contents := ⟨highlightedCode.js⟩
+  sourceMap? := none
+
 /--
 The assets for highlighted Lean code and its hovers. KaTeX is used because docstring hovers may
 include math.
 -/
 public def highlightAssets : HtmlAssets where
   features := {.KaTeX}
-  extraCss := { CSS.mk highlightingStyle }
-  extraJs := { JS.mk highlightingJs }
-  extraJsFiles := { popperJs, tippyJs }
-  extraCssFiles := { tippyCss }
+  extraJsFiles := { popperJs, tippyJs, highlightedCodeJs }
+  extraCssFiles := { tippyCss, highlightedCodeCss }
   licenseInfo := { tippy.js, popper.js }
 
 public instance : CanHighlightCode BlockDescr where

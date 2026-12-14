@@ -573,6 +573,15 @@ where
 }
 "
 
+/--
+The stylesheet of docstrings, as a file of the site. Its rules for inherited members are generated
+for each of the first fifty ancestors, so it is written from {name}`docstringStyle` rather than
+copied from a file of the package.
+-/
+def docstringCss : CssFile where
+  filename := "docstring.css"
+  contents := ⟨docstringStyle⟩
+
 @[block_extension Block.docstringSection]
 def docstringSection.descr : BlockDescr where
   traverse id info _ := do
@@ -897,7 +906,7 @@ def docstring.descr : BlockDescr := withHighlighting {
       pure \TeX{\begin{docstringBox}{\Lean{label}} \Lean{← signature.toTeX} \tcblower " "
                 \Lean{← contents.mapM goB} \end{docstringBox}}
 
-  extraCss := [docstringStyle]
+  extraCssFiles := {docstringCss}
 }
 where
   saveRef
@@ -1639,7 +1648,7 @@ def optionDocs.descr : BlockDescr := withHighlighting {
       (s!"{name.toString} (Option)", html%{<code>{name.toString}</code> (Option)})
     ]
   toTeX := some <| fun _goI goB _id _info contents => contents.mapM goB
-  extraCss := [docstringStyle]
+  extraCssFiles := {docstringCss}
 }
 
 def Block.tactic (name : Lean.Elab.Tactic.Doc.TacticDoc) («show» : Option String) : Block where
@@ -1795,7 +1804,7 @@ def tactic.descr : BlockDescr := withHighlighting {
     let str := show.getD tactic.userName
     pure #[(str, html%{<code class="tactic-name">{str}</code>})]
   toTeX := some <| fun _goI goB _id _info contents => contents.mapM goB
-  extraCss := [docstringStyle]
+  extraCssFiles := {docstringCss}
 }
 
 structure TacticInlineOptions where
@@ -1839,7 +1848,7 @@ def tacticInline.descr : InlineDescr := withHighlighting {
     some <| fun go _ _ content => do
       pure <| .seq <| ← content.mapM fun b => do
         pure <| .seq #[← go b, .raw "\n"]
-  extraCss := [docstringStyle]
+  extraCssFiles := {docstringCss}
   toHtml :=
     open Verso.Output.Html Verso.Doc.Html in
     some <| fun _ _ data _ => do
@@ -1935,7 +1944,7 @@ def conv.descr : BlockDescr := withHighlighting {
     pure #[(«show», html%{<code class="tactic-name">{«show»}</code>})]
 
   toTeX := some <| fun _goI goB _id _info contents => contents.mapM goB
-  extraCss := [docstringStyle]
+  extraCssFiles := {docstringCss}
 }
 
 inline_extension Inline.conv (hl : Highlighted) via withHighlighting where
@@ -1945,7 +1954,7 @@ inline_extension Inline.conv (hl : Highlighted) via withHighlighting where
     some <| fun go _ _ content => do
       pure <| .seq <| ← content.mapM fun b => do
         pure <| .seq #[← go b, .raw "\n"]
-  extraCss := [docstringStyle]
+  extraCssFiles := {docstringCss}
   toHtml :=
     open Verso.Output.Html Verso.Doc.Html in
     some <| fun _ _ data _ => do

@@ -14,6 +14,7 @@ public import VersoManual.Basic
 public import VersoManual.Glossary.Norm
 public meta import VersoManual.Glossary.Norm
 public import Verso.Doc.Elab.Monad
+import VersoManual.WebAssets
 
 open Verso Genre Manual ArgParse
 open Verso.Doc.Elab
@@ -52,7 +53,6 @@ private theorem glossaryState.isPublic : NameMap.isPublic glossaryState := by gr
 
 public def Inline.deftech : Inline where
   name := `Verso.Genre.Manual.deftech
-
 
 
 open Lean in
@@ -257,19 +257,4 @@ public def tech.descr : InlineDescr where
           reportError s!"Remote {r.quote} not found in {(← readThe AllRemotes).allRemotes.keys}" loc
           content.mapM go
 
-  extraCss := [
-    r#"
-a.technical-term {
-  color: inherit;
-  text-decoration: currentcolor underline dotted;
-}
-a.technical-term:hover {
-  text-decoration: currentcolor underline solid;
-}
-/* Highlight the clicked term */
-.def-technical-term:target {
-  background-color: var(--verso-selected-color);
-  outline: auto;
-}
-"#
-  ]
+  extraCssFiles := {glossaryCss}

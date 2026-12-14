@@ -11,6 +11,7 @@ public meta import VersoManual.InlineLean.Scopes
 public import VersoIlluminate
 public meta import VersoIlluminate
 public meta import Verso.Doc.Elab.Monad
+import VersoManual.WebAssets
 
 public section
 
@@ -76,16 +77,7 @@ end
 block_extension Block.diagram
     (svg : String) (cssWidth : String) (texWidth : String) (inline : Bool) where
   data := Json.arr #[.str svg, .str cssWidth, .str texWidth, .bool inline]
-  extraCss := [
-    r#"
-.diagram svg text[font-family="text"] {
-  font-family: var(--verso-text-font-family);
-}
-.diagram svg text[font-family="monospace"] {
-  font-family: var(--verso-code-font-family);
-}
-"#
-  ]
+  extraCssFiles := {diagramCss}
   traverse _ _ _ := pure none
   toHtml :=
     open Verso.Output.Html in
