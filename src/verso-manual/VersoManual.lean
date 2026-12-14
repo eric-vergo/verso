@@ -555,7 +555,11 @@ def relativizeLinks (html : Html) : Html :=
     Html.relativize #[] html
 
 open Output.Html in
-def xref (toc : List Html.Toc) (xrefJson : String) (findJs : String) (state : TraverseState) (config : Config) : Html :=
+/--
+The page `find/`, which redirects a name in a documentation domain to the place that documents it.
+Its script, `find.js` in the site root, reads the names from `xref.json`.
+-/
+def xref (toc : List Html.Toc) (state : TraverseState) (config : Config) : Html :=
   page toc #["find"] "Cross-Reference Redirection" "Cross-Reference Redirection" html%{
     <section>
       <h1 id="title"></h1>
@@ -565,7 +569,7 @@ def xref (toc : List Html.Toc) (xrefJson : String) (findJs : String) (state : Tr
   state
   config
   (localItems := #[])
-  (extraJs := [s!"window.xref = {xrefJson};\n" ++ findJs])
+  (extraHead := html%{<script src="find.js" defer="defer"></script>})
 
 def emitXrefsJson (dir : System.FilePath) (state : TraverseState) : IO Unit := do
   let out := xrefJson state.domains state.externalTags
@@ -573,11 +577,12 @@ def emitXrefsJson (dir : System.FilePath) (state : TraverseState) : IO Unit := d
   let xrefJson := toString out
   IO.FS.writeFile (dir / "xref.json") xrefJson
 
-def emitFindHtml (toc : List Html.Toc) (dir : System.FilePath) (state : TraverseState) (xrefJson : String) (config : Config) : IO Unit := do
+def emitFindHtml (toc : List Html.Toc) (dir : System.FilePath) (state : TraverseState) (config : Config) : IO Unit := do
   emitXrefsJson dir state
+  IO.FS.writeFile (dir / "find.js") find.js
   ensureDir (dir / "find")
   IO.FS.writeFile (dir / "find" / "index.html")
-    (Html.doctype ++ (Hoist.postprocess <| relativizeLinks <| xref toc xrefJson find.js state config).render)
+    (Html.doctype ++ (Hoist.postprocess <| relativizeLinks <| xref toc state config).render)
 
 open Output.Html in
 /--
@@ -604,7 +609,7 @@ def searchResultsPage (toc : List Html.Toc) (bookTitle : Html) (state : Traverse
   Start the xref.json download in parallel with script loading. The search page JS can't fetch it
   until it runs, so without the preload the data fetch sits at the tail of the critical path.
   -/
-  (extraHead := html%{<link rel="preload" href="xref.json" as="fetch"/>})
+  (extraHead := html%{<link rel="preload" href="xref.json" as="fetch" crossorigin="anonymous"/>})
 
 def emitSearchResultsHtml
     (toc : List Html.Toc) (dir : System.FilePath) (bookTitle : Html)
@@ -802,8 +807,7 @@ where
       if let some alt := text.metadata.bind (·.shortTitle) then
         alt
       else titleHtml
-    let xrefJson ← IO.FS.readFile (dir / "xref.json")
-    emitFindHtml toc dir state xrefJson config.toConfig
+    emitFindHtml toc dir state config.toConfig
     if .search ∈ config.features then
       emitSearchResultsHtml toc dir titleToShow state config.toConfig
     IO.FS.withFile (dir.join "verso-vars.css") .write fun h => do
@@ -889,8 +893,7 @@ where
     state.writeFiles (root / "-verso-data")
 
     emitPart titleToShow authors authorshipNote toc opts ctxt state definitionIds linkTargets {} true config.htmlDepth root text
-    let xrefJson ← IO.FS.readFile (root / "xref.json")
-    emitFindHtml toc root state xrefJson config.toConfig
+    emitFindHtml toc root state config.toConfig
     if .search ∈ config.features then
       emitSearchResultsHtml toc root titleToShow state config.toConfig
 
