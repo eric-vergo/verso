@@ -46,7 +46,7 @@ def dataMapperToJs : Test := do
     { displayName := "Term", className := "term", dataToSearchables := .dataField "term",
       customRender := some "(s, m, d) => d.createElement('p')" }
   let rendered := (DomainMapper.toJs mapper "Verso.Test").pretty (width := 70)
-  assertContains "searchablesOf(\"Verso.Test\", {\"kind\":\"dataField\",\"field\":\"term\"})" rendered
+  assertContains "searchablesOf(\"Verso.Test\", {\"field\":\"term\",\"kind\":\"dataField\"})" rendered
   assertContains "customRender:" rendered
 
 /--
