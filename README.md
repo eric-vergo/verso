@@ -4,8 +4,9 @@
 
 This repository is a fork of
 [leanprover/verso](https://github.com/leanprover/verso). It adds a small
-number of changes to the manual genre's HTML output. Everything below this
-section is the upstream README and describes the upstream project.
+number of changes to the HTML output of the manual genre and the search box.
+Everything below this section is the upstream README and describes the
+upstream project.
 
 **Branch to use:** `release/v4.36.0`, the default branch. It is upstream's
 `v4.36.0` tag plus the changes listed here, and it builds with Lean
@@ -26,7 +27,8 @@ git = "https://github.com/eric-vergo/verso"
 rev = "release/v4.36.0"
 ```
 
-**Changes compared with upstream** (manual genre, HTML output):
+**Changes compared with upstream** (HTML output of the manual genre and the
+search box):
 
 - A dark theme for manual pages. Pages follow the reader's system colour
   scheme, and a control at the foot of the table of contents chooses light,
@@ -35,6 +37,26 @@ rev = "release/v4.36.0"
   fail.
 - The find page keeps its title when no name is given.
 - A page's title carries its part's id, so links to the page's tag resolve.
+- The manual genre puts no inline script, inline style or event-handler
+  attribute of its own into a page (a site's own `extraCss` and `extraJs`
+  stay inline), so a site can be served under a content security policy
+  that forbids `'unsafe-inline'`, and data is kept apart from code. The
+  stylesheets and scripts of the genre's extensions, the scripts that apply
+  a reader's saved width and theme before the first paint, and the find
+  page's script are files of the site, copied from `static-web/` (the
+  docstring stylesheet, whose rules are generated, is written from Lean).
+  The contents' backdrop gets its click handler from `toc-resize.js`. The
+  one inline script left, which adds a missing trailing slash to a page's
+  address and cannot work as a file, is turned off by the HTML option
+  `trailingSlashRedirect := false`.
+- The search index (`searchIndex.json` and its buckets), the cross-references
+  of the find page (`xref.json`) and the search box's configuration
+  (`search-config.json`) are JSON files that fixed scripts read, not scripts
+  that assign data. A domain mapper can say how its entries become search
+  results as data (`Verso.Search.Searchables`); one given as JavaScript code
+  is still written into a generated module. Like the search box and the
+  hovers, the find page therefore works on a site served over HTTP, not on
+  one opened from disk.
 
 The changes are written to be offered upstream: each one is a small, separate
 commit in upstream's style, and most of them come with tests in upstream's
