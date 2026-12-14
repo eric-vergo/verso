@@ -9,9 +9,9 @@
 
 // Applies a saved color theme before the first paint.
 //
-// This is the inline counterpart to theme-toggle.js: it runs in the page head so that a reader
-// who chose a theme does not see the page flash in the system's theme first. A saved choice of
-// "light" or "dark" becomes the root element's data-theme attribute; without one, the stylesheet
+// This is the counterpart to theme-toggle.js: the page head loads it without `defer`, so that a
+// reader who chose a theme does not see the page flash in the system's theme first. A saved choice
+// of "light" or "dark" becomes the root element's data-theme attribute; without one, the stylesheet
 // follows the system's color scheme. Keep the storage key in sync with theme-toggle.js.
 
 (function () {

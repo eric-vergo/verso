@@ -10,9 +10,9 @@
 // has no knowledge of the mobile breakpoint. On mobile the handle is `display: none`,
 // so its pointer and keyboard listeners never fire there.
 //
-// A tiny inline script in the page head applies the saved width before first paint to
-// avoid a flash of the default width; this file repeats that application defensively
-// and wires up the interactive resizing.
+// A small script in the page head (toc-resize-preload.js) applies the saved width before
+// first paint to avoid a flash of the default width; this file repeats that application
+// defensively and wires up the interactive resizing.
 
 (function () {
     const STORAGE_KEY = "verso-toc-width";

@@ -41,13 +41,21 @@ public structure HtmlConfig extends HtmlAssets where
   `none` means "unlimited".
   -/
   rootTocDepth : Option Nat := some 1
+  /--
+  Should each page start with an inline script that reloads it at its address with a trailing slash
+  when the address lacks one? Relative links only work from the address with the slash, and some
+  servers answer a folder's address without redirecting to it. The script is the only inline script
+  that the genre itself writes into a page, so a site whose server adds the slash can turn it off
+  and run under a content security policy that allows no inline scripts.
+  -/
+  trailingSlashRedirect : Bool := true
   -- This overrides the default value in HtmlAssets. That type may be used in other contexts where
   -- KaTeX isn't appropriate; here, we want to initialize it properly.
   features := .all
 
 public instance : ToJson HtmlConfig where
   toJson := private fun
-    | { toHtmlAssets, htmlDepth, extraFilesHtml, extraHead, extraContents, logo, logoLink, sourceLink, issueLink, sectionTocDepth, rootTocDepth } =>
+    | { toHtmlAssets, htmlDepth, extraFilesHtml, extraHead, extraContents, logo, logoLink, sourceLink, issueLink, sectionTocDepth, rootTocDepth, trailingSlashRedirect } =>
       json%{
         "toHtmlAssets": $toHtmlAssets,
         "htmlDepth": $htmlDepth,
@@ -59,7 +67,8 @@ public instance : ToJson HtmlConfig where
         "sourceLink": $sourceLink,
         "issueLink": $issueLink,
         "sectionTocDepth": $sectionTocDepth,
-        "rootTocDepth": $rootTocDepth
+        "rootTocDepth": $rootTocDepth,
+        "trailingSlashRedirect": $trailingSlashRedirect
       }
 
 public instance : FromJson HtmlConfig where
@@ -75,4 +84,5 @@ public instance : FromJson HtmlConfig where
     let issueLink <- v.getObjValAs? _ "issueLink"
     let sectionTocDepth <- v.getObjValAs? _ "sectionTocDepth"
     let rootTocDepth <- v.getObjValAs? _ "rootTocDepth"
-    return { toHtmlAssets, htmlDepth, extraFilesHtml, extraHead, extraContents, logo, logoLink, sourceLink, issueLink, sectionTocDepth, rootTocDepth }
+    let trailingSlashRedirect <- v.getObjValAs? _ "trailingSlashRedirect"
+    return { toHtmlAssets, htmlDepth, extraFilesHtml, extraHead, extraContents, logo, logoLink, sourceLink, issueLink, sectionTocDepth, rootTocDepth, trailingSlashRedirect }

@@ -546,6 +546,7 @@ def page (toc : List Html.Toc)
     (localItems := localItems)
     (extraStylesheets := cssFiles.toList.map ("/-verso-data/" ++ ·))
     (extraJsFiles := featureJsFiles ++ extraJsFiles)
+    (trailingSlashRedirect := config.trailingSlashRedirect)
     (extraHead := config.extraHead |>.push extraHead)
     (extraContents := config.extraContents)
 
@@ -722,9 +723,11 @@ end
 
 def emitTocResizeJs (dir : System.FilePath) : IO Unit := do
   IO.FS.writeFile (dir / "toc-resize.js") tocResize.js
+  IO.FS.writeFile (dir / "toc-resize-preload.js") tocResizePreload.js
 
 def emitThemeToggleJs (dir : System.FilePath) : IO Unit := do
   IO.FS.writeFile (dir / "theme-toggle.js") themeToggle.js
+  IO.FS.writeFile (dir / "theme-preload.js") themePreload.js
 
 def wordCount
     (wcPath : System.FilePath) (config : Config)

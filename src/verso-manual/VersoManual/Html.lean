@@ -401,6 +401,11 @@ on servers that don't do this step.
 
 This is a hack - it only helps clients with JS enabled, and should really be fixed in the server
 configuration. But not all hosts allow this to happen, and most clients have JS enabled.
+
+The script is inline rather than a file of the site: on an address without the trailing slash, the
+relative address of a script file would be resolved one folder too high, which is exactly the case
+the script is for. Sites whose server adds the slash can leave it out with the option
+`trailingSlashRedirect` of the HTML configuration.
 -/
 def addSlashJs : String :=
 r#"(function(){
@@ -410,26 +415,6 @@ r#"(function(){
   }
 })()"#
 
-/--
-Applies a saved table-of-contents width before the first paint.
-
-This is the inline counterpart to `static-web/toc-resize.js`: running it in the page head
-sets `--verso-toc-user-width` early enough that returning desktop readers do not see the
-default width flash to their saved width. The deferred script then takes over the
-interactive resizing, and the stylesheet ignores this width on mobile. The source lives
-next to `toc-resize.js` so the two stay in sync and are type-checked together.
--/
-def tocWidthPreloadJs : String := include_str "../../../static-web/toc-resize-preload.js"
-
-/--
-Applies a saved color theme before the first paint.
-
-This is the inline counterpart to `static-web/theme-toggle.js`: running it in the page head sets
-the root element's `data-theme` attribute early enough that a reader who chose a theme does not see
-the page flash in the system's color scheme first. The deferred script then takes over the theme
-control.
--/
-def themePreloadJs : String := include_str "../../../static-web/theme-preload.js"
 
 /--
 The color theme control: a choice between the light theme, the dark theme, and the reader's system
@@ -461,25 +446,27 @@ public def page
     (repoLink : Option String := none)
     (issueLink : Option String := none)
     (extraStylesheets : List String := [])
-    (extraJsFiles : Array (String × Bool) := #[]) : Html :=
+    (extraJsFiles : Array (String × Bool) := #[])
+    (trailingSlashRedirect : Bool := true) : Html :=
   let relativeRoot := String.join <| "./" :: path.toList.map (fun _ => "../")
   let defer := #[("defer", "defer")]
+  -- `toc-resize-preload.js` and `theme-preload.js` apply the reader's saved width and theme before
+  -- the first paint, so neither is deferred. They come after the `<base>`, which their addresses are
+  -- relative to, and before the stylesheets, which would otherwise hold them up.
   html%{
     <html>
       <head>
-        <script>
-          {addSlashJs}
-        </script>
-        <script>
-          {tocWidthPreloadJs}
-        </script>
-        <script>
-          {themePreloadJs}
-        </script>
+        {if trailingSlashRedirect then html%{
+          <script>
+            {addSlashJs}
+          </script>
+          } else .empty}
         <base href={relativeRoot}/>
         <meta charset="utf-8"/>
         <meta name="viewport" content="height=device-height, width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1"/>
         <title>{textTitle}</title>
+        <script src="toc-resize-preload.js"></script>
+        <script src="theme-preload.js"></script>
         <link rel="stylesheet" href="book.css" />
         <link rel="stylesheet" href="verso-vars.css" />
         { searchAssetTags }

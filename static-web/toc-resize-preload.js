@@ -3,8 +3,8 @@
 
 // Applies a saved table-of-contents width before the first paint.
 //
-// This is a tiny inline counterpart to toc-resize.js: it runs in the page head so that
-// returning desktop readers do not see the default width flash to their saved width.
+// This is a small counterpart to toc-resize.js: the page head loads it without `defer`, so
+// that returning desktop readers do not see the default width flash to their saved width.
 // It only records the width in the --verso-toc-user-width custom property; the
 // stylesheet clamps it and ignores it on mobile, and toc-resize.js then takes over the
 // interactive resizing. Keep the storage key in sync with toc-resize.js.

@@ -12,4 +12,8 @@ public def find.js := include_str "../../../static-web/find.js"
 
 public def tocResize.js := include_str "../../../static-web/toc-resize.js"
 
+public def tocResizePreload.js := include_str "../../../static-web/toc-resize-preload.js"
+
 public def themeToggle.js := include_str "../../../static-web/theme-toggle.js"
+
+public def themePreload.js := include_str "../../../static-web/theme-preload.js"
