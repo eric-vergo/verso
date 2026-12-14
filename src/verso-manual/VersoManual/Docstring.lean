@@ -774,28 +774,7 @@ open Verso.Search in
 def docSuggestionMapper : DomainMapper := {
   displayName := "Suggestion",
   className := "suggestion-domain",
-  dataToSearchables := "(domainData) =>
-    Object.entries(domainData.contents).map(([key, value]) => ({
-      searchKey: value[0].data.searchTerm,
-      address: `${value[0].address}#${value[0].id}`,
-      domainId: '" ++ suggestionDomain.toString ++ "',
-      ref: value[0].data.suggestedRedirect,
-    }))",
-  customRender := "(searchable, matchedParts, document) => {
-    const searchTerm = document.createElement('p');
-    for (const { t, v } of matchedParts) {
-      if (t === 'text') {
-        searchTerm.append(v);
-      } else {
-        const emEl = document.createElement('em');
-        searchTerm.append(emEl);
-        emEl.textContent = v;
-      }
-    }
-    searchTerm.append(document.createElement('br'));
-    searchTerm.append(`↪ ${searchable.ref}`);
-    return searchTerm
-  }"
+  dataToSearchables := .suggestions
   : DomainMapper
 }.setFont { family := .code }
 
@@ -1759,14 +1738,7 @@ open Verso.Search in
 def tacticDomainMapper : DomainMapper := {
   className := "tactic-domain"
   displayName := "Tactic"
-  dataToSearchables :=
-    "(domainData) =>
-  Object.entries(domainData.contents).map(([key, value]) => ({
-    searchKey: value[0].data.userName,
-    address: `${value[0].address}#${value[0].id}`,
-    domainId: 'Verso.Genre.Manual.doc.tactic',
-    ref: value,
-  }))"
+  dataToSearchables := .dataField "userName"
   : DomainMapper }.setFont { family := .code, weight := .bold}
 
 open Verso.Genre.Manual.Markdown in
@@ -1901,14 +1873,7 @@ open Verso.Search in
 def convDomainMapper : DomainMapper := {
   className := "conv-tactic-domain",
   displayName := "Conv Tactic",
-  dataToSearchables :=
-    "(domainData) =>
-  Object.entries(domainData.contents).map(([key, value]) => ({
-    searchKey: value[0].data.userName,
-    address: `${value[0].address}#${value[0].id}`,
-    domainId: 'Verso.Genre.Manual.doc.tactic.conv',
-    ref: value,
-  }))"
+  dataToSearchables := .dataField "userName"
   : DomainMapper }.setFont { family := .code, weight := .bold }
 
 open Verso.Genre.Manual.Markdown in

@@ -957,14 +957,7 @@ def constMapper : DomainMapper where
   displayName := "Declaration"
   className := "const"
   quickJumpCss := ".verso-search-results .search-result.const :first-child { font-family: var(--verso-code-font-family); }"
-  dataToSearchables :=
-    "(domainData) =>
-  Object.entries(domainData.contents).map(([key, value]) => ({
-    searchKey: `${value[0].data.userName}`,
-    address: `${value[0].address}#${value[0].id}`,
-    domainId: '" ++ constDomainName.toString ++ "',
-    ref: value,
-  }))"
+  dataToSearchables := .dataField "userName"
 
 def moduleMapper : DomainMapper :=
   .withDefaultJs moduleDomainName "Module" "module"
@@ -972,21 +965,17 @@ def moduleMapper : DomainMapper :=
 
 
 /--
-Emits the search box static assets plus a tiny `search-config.js` loaded by every page.
+Emits the search box static assets plus its configuration, `search-config.json`.
 `searchPagePath`, when supplied, is the site-root-relative path of the full-page search
-results view. The combobox reads it via `window.searchPagePath` and enables Enter-to-submit.
+results view. The combobox reads it from the configuration and enables Enter-to-submit.
 -/
 def emitSearchBox (dir : System.FilePath) (searchPagePath : Option String := none) : IO Unit := do
   let domains : DomainMappers := .ofList [(constDomainName.toString, constMapper), (moduleDomainName.toString, moduleMapper)]
   Verso.FS.ensureDir dir
   for (file, contents) in searchBoxCode do
     IO.FS.writeBinFile (dir / file) contents
-  IO.FS.writeFile (dir / "domain-mappers.js") (domains.toJs.pretty (width := 70))
+  domains.writeSearchConfig dir (searchPagePath := searchPagePath)
   IO.FS.writeFile (dir / "domain-display.css") domains.quickJumpCss
-  let configJs := match searchPagePath with
-    | some path => s!"window.searchPagePath = {toString (Json.str path)};\n"
-    | none => ""
-  IO.FS.writeFile (dir / "search-config.js") configJs
 
 /--
 Adds a header to the current context and updates the traversal context.
@@ -1055,21 +1044,15 @@ def emitIndex (traverseContext : Context) (traverseState : State) (dir : Dir) (o
 
     -- Content-hashed bucket filenames to allow long cache times on HTTP servers. See the matching
     -- comment in `VersoManual.emitSearchIndex` for the detailed rationale.
-    -- `window.searchIndexVersion` is emitted below for the loader.
+    -- The version is stored in `searchIndex.json` for the loader.
     let indexData := index.toJson.compress
     let version := hashHex (hash indexData)
 
     for (bucket, docs) in docBuckets do
       let docJson := Verso.Search.bucketDocsToJson docs contextMap
-      IO.FS.writeFile (outputDir / s!"searchIndex_{bucket}.{version}.js")
-        s!"window.docContents[{bucket}].resolve({docJson.compress});"
+      IO.FS.writeFile (outputDir / s!"searchIndex_{bucket}.{version}.json") docJson.compress
 
-    let indexJs := "const __verso_searchIndexData = " ++ indexData ++ ";\n\n"
-    let indexJs := indexJs ++ "const __versoSearchIndex = elasticlunr ? elasticlunr.Index.load(__verso_searchIndexData) : null;\n"
-    let indexJs := indexJs ++ "window.docContents = {};\n"
-    let indexJs := indexJs ++ "window.searchIndex = elasticlunr ? __versoSearchIndex : null;\n"
-    let indexJs := indexJs ++ "window.searchIndexVersion = " ++ toString (Json.str version) ++ ";\n"
-    IO.FS.writeFile (outputDir / "searchIndex.js") indexJs
+    IO.FS.writeFile (outputDir / "searchIndex.json") (Verso.Search.searchIndexJson indexData version)
 
     IO.FS.writeFile (outputDir / "elasticlunr.min.js") Verso.Output.Html.elasticlunr.js
 where

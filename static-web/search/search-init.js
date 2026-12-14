@@ -6,13 +6,11 @@
 
 // @ts-check
 
-import { domainMappers, searchPriorities } from "./domain-mappers.js";
-import { registerSearch } from "./search-box.js";
+import { domainMappers, searchPagePath, searchPriorities } from "./domain-mappers.js";
+import { loadSearchIndex, registerSearch } from "./search-box.js";
 
-/** Whether the full-text search index was loaded before this module ran. */
-const hasSearchIndex = Boolean(
-    /** @type {{searchIndex?: unknown}} */ (/** @type {unknown} */ (window)).searchIndex,
-);
+/** Whether the page loads a full-text search index (`search-index.js`). */
+const hasSearchIndex = "versoSearchIndex" in window;
 
 // TODO: add the search box to the template
 /**
@@ -62,7 +60,17 @@ const buildSearchBox = () => {
 
 // Initialize search box
 const data = fetch("xref.json").then((data) => data.json());
-window.addEventListener("load", () => {
+const docPrioritiesPromise = loadSearchIndex();
+/**
+ * Runs `f` once the page has loaded. The configuration that this module imports is fetched, so the
+ * page may have finished loading before the module runs.
+ * @param {() => void} f
+ */
+const whenLoaded = (f) => {
+    if (document.readyState === "complete") f();
+    else window.addEventListener("load", f);
+};
+whenLoaded(() => {
     // Pages that render their own search UI (e.g. the full-page search results view,
     // which has a plain input next to live-updating results) opt out of the header
     // combobox entirely by declaring a `[data-search-host]` element. Those pages still
@@ -74,13 +82,10 @@ window.addEventListener("load", () => {
     mount.append(buildSearchBox());
     const searchWrapper = document.querySelector(".combobox-list");
     if (!(searchWrapper instanceof HTMLElement)) return;
-    data.then((data) => {
-        const windowAny = /** @type {any} */ (window);
-        const docPriorities = windowAny.docPriorities;
-        // Set by `search-config.js` (written by `emitSearchBox`) when the genre provides a
-        // full-page search results view. Absent → Enter-without-selection stays a no-op.
-        const searchPagePath =
-            typeof windowAny.searchPagePath === "string" ? windowAny.searchPagePath : null;
+    Promise.all([data, docPrioritiesPromise]).then(([data, docPriorities]) => {
+        // `searchPagePath` is set in `search-config.json` (written by `emitSearchBox`) when the
+        // genre provides a full-page search results view. Absent → Enter-without-selection stays
+        // a no-op.
         registerSearch({
             searchWrapper,
             data,

@@ -86,6 +86,13 @@ instance : Shrinkable CssFile where
   shrink f :=
     (shrink f.filename |>.map ({ f with filename := · }))
 
+instance : Shrinkable Search.Searchables where
+  shrink
+    | .js code => .names :: (shrink code |>.map .js)
+    | .dataField field => .names :: (shrink field |>.map .dataField)
+    | .names => []
+    | _ => [.names]
+
 instance : Shrinkable Search.DomainMapper where
   shrink m :=
     (shrink m.className |>.map ({ m with className := ·})) ++
@@ -175,6 +182,11 @@ instance : Arbitrary CssFile where
       filename := ← arbitrary,
       contents := ← arbitrary
     }
+
+instance : Arbitrary Search.Searchables where
+  arbitrary :=
+    oneOf #[.js <$> arbitrary, pure .names, .dataField <$> arbitrary, pure .sections,
+      pure .examples, pure .suggestions]
 
 instance : Arbitrary Search.DomainMapper where
   arbitrary := do

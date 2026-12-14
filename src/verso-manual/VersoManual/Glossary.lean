@@ -105,14 +105,7 @@ open Verso.Search in
 def technicalTermDomainMapper : DomainMapper := {
   displayName := "Terminology",
   className := "tech-term-domain",
-  dataToSearchables :=
-    "(domainData) =>
-  Object.entries(domainData.contents).map(([key, value]) => ({
-    searchKey: value[0].data.term,
-    address: `${value[0].address}#${value[0].id}`,
-    domainId: 'Verso.Genre.Manual.doc.tech',
-    ref: value,
-  }))"
+  dataToSearchables := .dataField "term"
   : DomainMapper }.setFont { family := .text }
 
 @[inline_extension deftech]

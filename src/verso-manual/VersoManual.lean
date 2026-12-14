@@ -587,7 +587,7 @@ def emitFindHtml (toc : List Html.Toc) (dir : System.FilePath) (state : Traverse
 open Output.Html in
 /--
 Renders the shell HTML for the full-page search results view at `search/index.html`.
-The page reuses the same `<head>` as every other page (so `searchIndex.js`, the combobox,
+The page reuses the same `<head>` as every other page (so the search index, the combobox,
 and the domain-mappers are loaded) and defers all result rendering to `search-page.js`.
 -/
 def searchResultsPage (toc : List Html.Toc) (bookTitle : Html) (state : TraverseState) (config : Config) : Html :=
@@ -667,7 +667,7 @@ def emitSearchIndex [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
 
     -- Content-hashed bucket filenames: a 64-bit hash of the inverted index (which
     -- is derived from the same source docs as the buckets) is appended to each
-    -- bucket's filename, and exposed via `window.searchIndexVersion` for the
+    -- bucket's filename, and stored as the index's `version` for the
     -- loader to reconstruct the URL. Since the filename changes whenever the
     -- index changes, bucket files can be served with `Cache-Control: immutable`
     -- — no revalidation RTT per bucket on repeat visits.
@@ -676,21 +676,14 @@ def emitSearchIndex [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
 
     for (bucket, docs) in docBuckets do
       let docJson := bucketDocsToJson docs contextMap
-      IO.FS.writeFile (dir / s!"searchIndex_{bucket}.{version}.js")
-        s!"window.docContents[{bucket}].resolve({docJson.compress});"
+      IO.FS.writeFile (dir / s!"searchIndex_{bucket}.{version}.json") docJson.compress
 
-    -- Per-doc priority map, emitted alongside the elasticlunr index inside the eagerly-loaded
-    -- searchIndex.js. Kept separate from the lazily-fetched per-bucket content so full-text
+    -- Per-doc priority map, emitted alongside the elasticlunr index in the eagerly-loaded
+    -- searchIndex.json. Kept separate from the lazily-fetched per-bucket content so full-text
     -- scoring can consult it without waiting on bucket loads.
     let priorityJson := priorityMapJson indexDocs
 
-    let indexJs := "const __verso_searchIndexData = " ++ indexData ++ ";\n\n"
-    let indexJs := indexJs ++ "const __versoSearchIndex = elasticlunr ? elasticlunr.Index.load(__verso_searchIndexData) : null;\n"
-    let indexJs := indexJs ++ "window.docContents = {};\n"
-    let indexJs := indexJs ++ "window.searchIndex = elasticlunr ? __versoSearchIndex : null;\n"
-    let indexJs := indexJs ++ "window.docPriorities = " ++ priorityJson.compress ++ ";\n"
-    let indexJs := indexJs ++ "window.searchIndexVersion = " ++ toString (Json.str version) ++ ";\n"
-    IO.FS.writeFile (dir / "searchIndex.js") indexJs
+    IO.FS.writeFile (dir / "searchIndex.json") (searchIndexJson indexData version priorityJson)
 
     IO.FS.writeFile (dir / "elasticlunr.min.js") Verso.Output.Html.elasticlunr.js
 
@@ -706,9 +699,9 @@ where
 
 
 /--
-Emits the search box static assets plus a `search-config.js` loaded by every page.
+Emits the search box static assets plus its configuration, `search-config.json`.
 `searchPagePath`, when supplied, is the site-root-relative path of the full-page search
-results view. The combobox reads it via `window.searchPagePath` and enables Enter-to-submit.
+results view. The combobox reads it from the configuration and enables Enter-to-submit.
 -/
 def emitSearchBox
     (dir : System.FilePath) (domains : DomainMappers)
@@ -717,12 +710,8 @@ def emitSearchBox
   ensureDir dir
   for (file, contents) in searchBoxCode do
     IO.FS.writeBinFile (dir / file) contents
-  IO.FS.writeFile (dir / "domain-mappers.js") ((domains.toJs priorities).pretty (width := 70))
+  domains.writeSearchConfig dir priorities searchPagePath
   IO.FS.writeFile (dir / "domain-display.css") domains.quickJumpCss
-  let configJs := match searchPagePath with
-    | some path => s!"window.searchPagePath = {toString (Json.str path)};\n"
-    | none => ""
-  IO.FS.writeFile (dir / "search-config.js") configJs
 
 end
 

@@ -13,6 +13,7 @@ import {
     computeCandidates,
     renderCandidateLi,
     getDocContentsFor,
+    loadSearchIndex,
 } from "./search-box.js";
 
 const fuzzysort = /** @type {{fuzzysort: Fuzzysort.Fuzzysort}} */ (/** @type {unknown} */ (window))
@@ -42,7 +43,10 @@ let stateReady = false;
 
 const ensureState = () =>
     (statePromise ??= (async () => {
-        const json = await fetch("xref.json").then((r) => r.json());
+        const [json, docPriorities] = await Promise.all([
+            fetch("xref.json").then((r) => r.json()),
+            loadSearchIndex(),
+        ]);
         const mappedData = buildSearchableMap(json, domainMappers);
         const preparedData = Object.keys(mappedData).map((name) => fuzzysort.prepare(name));
         const state = {
@@ -53,8 +57,8 @@ const ensureState = () =>
                 fullText: searchPriorities?.fullText ?? 50,
                 domains: searchPriorities?.domains ?? {},
             },
-            docPriorities: /** @type {any} */ (window).docPriorities ?? {},
-            searchIndex: /** @type {any} */ (window).searchIndex,
+            docPriorities,
+            searchIndex: (await /** @type {any} */ (window).versoSearchIndex)?.index ?? null,
         };
         stateReady = true;
         return state;
