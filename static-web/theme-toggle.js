@@ -74,7 +74,7 @@
         function sync() {
             const choice = currentChoice();
             for (const button of buttons) {
-                const checked = button.dataset.themeChoice === choice;
+                const checked = button.dataset["themeChoice"] === choice;
                 button.setAttribute("aria-checked", checked ? "true" : "false");
                 // Arrow keys move between the choices, so only the chosen one is a tab stop.
                 button.tabIndex = checked ? 0 : -1;
@@ -83,7 +83,7 @@
 
         buttons.forEach((button, index) => {
             button.addEventListener("click", () => {
-                choose(button.dataset.themeChoice ?? "auto");
+                choose(button.dataset["themeChoice"] ?? "auto");
                 sync();
             });
             button.addEventListener("keydown", (event) => {
