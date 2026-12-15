@@ -351,12 +351,87 @@ The monad in which manuals are converted to an output format.
 -/
 abbrev EmitM : Type → Type := ReaderT ExtensionImpls (BuildLogT IO)
 
+/-- Record the first spelling of each slug and the slugs shared by distinct names. -/
+private structure SectionNames where
+  first : HashMap String String := {}
+  shared : Std.HashSet String := {}
+
+private partial def collectNames (p : Part Manual) (names : SectionNames) : SectionNames :=
+  let names := Id.run do
+    let some name := p.metadata.bind (·.tag) | return names
+    let slug := name.sluggify.toString
+    if let some other := names.first[slug]? then
+      if name != other then
+        return { names with shared := names.shared.insert slug }
+      return names
+    return { names with first := names.first.insert slug name }
+  p.subParts.foldl (fun acc child => collectNames child acc) names
+
+/--
+Keep every unambiguous spelling. For shared slugs encode the entire canonical name as a
+sequence of scalar values. This is independent of document order. Reserve even literal names
+that look like generated IDs. Equal names still get equal tags and trigger the duplicate check.
+-/
+private def sectionTag (names : SectionNames) (md : PartMetadata) : PartMetadata := Id.run do
+  let some name := md.tag | return md
+  let slug := name.sluggify.toString
+  if md.xrefTag.isSome || !names.shared.contains slug then return md
+  let mut id := name.foldl (fun s c => s ++ "-" ++ toString c.toNat) "section"
+  while names.first.contains id do
+    id := id ++ "-"
+  return { md with xrefTag := some (.provided id) }
+
+/--
+Reserve explicit paths and unique default paths before naming sibling pages. Default names
+are ASCII slugs, so folding ASCII case also protects case-insensitive file systems.
+-/
+private def pageFiles (parts : Array (Part Manual)) (reserved : Std.HashSet String) :
+    BuildLogT IO (Array (Part Manual)) := do
+  let mut used := reserved
+  for part in parts do
+    if let some file := part.metadata.bind (·.file) then
+      if used.contains file.toLower then
+        reportError s!"Duplicate page file '{file}'"
+      used := used.insert file.toLower
+  let mut shared := reserved
+  for part in parts do
+    if (part.metadata.bind (·.file)).isNone then
+      let key := part.titleString.sluggify.toString.toLower
+      if used.contains key then shared := shared.insert key
+      used := used.insert key
+  let mut result := #[]
+  let mut counts : HashMap String Nat := {}
+  for part in parts do
+    let md := part.metadata.getD {}
+    let base := part.titleString.sluggify.toString
+    let key := base.toLower
+    if md.file.isNone && shared.contains key then
+      let mut n := counts[key]?.getD 1
+      while used.contains s!"{key}-{n}" do
+        n := n + 1
+      used := used.insert s!"{key}-{n}"
+      counts := counts.insert key (n + 1)
+      result := result.push { part with metadata := some { md with file := some s!"{base}-{n}" } }
+    else
+      result := result.push part
+  return result
+
+private partial def prepareLinks (names : SectionNames) (depth : Nat) (p : Part Manual)
+    (reserved : Std.HashSet String := {}) : BuildLogT IO (Part Manual) := do
+  let depth := if p.htmlSplit == .never then 0 else depth
+  let children ← if depth == 0 then pure p.subParts else pageFiles p.subParts reserved
+  return { p with
+    metadata := p.metadata.map (sectionTag names)
+    subParts := ← children.mapM (fun child => prepareLinks names (depth - 1) child) }
+
 def traverse (text : Part Manual) (config : Config) : EmitM (Part Manual × TraverseState) := do
   let topCtxt : Manual.TraverseContext := { draft := config.draft }
   let mut state : Manual.TraverseState := .ofConfig config.toHtmlConfig
   let mut text := text
   if !config.draft then
     text := removeDraftParts text
+  let reserved := if .search ∈ config.features then {"find", "search"} else {"find"}
+  text ← prepareLinks (collectNames text {}) config.htmlDepth text reserved
   if config.verbose then
     IO.println "Initializing extensions"
   let extensionImpls ← readThe ExtensionImpls
