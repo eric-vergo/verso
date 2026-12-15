@@ -523,8 +523,7 @@ def page (toc : List Html.Toc)
     title := htmlBookTitle, path := #[], id := "" , sectionNum := some #[], children := toc
   }
   let extraJsFiles :=
-    sortJs <|
-      state.extraJsFiles.toArray.map (false, ·.toStaticJsFile)
+    sortJs <| state.scriptFiles.map (false, ·)
   let extraJsFiles := extraJsFiles.map fun
     | (true, f) => (f.filename, f.defer)
     | (false, f) => ("/-verso-data/" ++ f.filename, f.defer)
@@ -532,7 +531,7 @@ def page (toc : List Html.Toc)
     state.features.toArray.flatMap fun f =>
       f.jsFilePaths.map fun (name, defer) => ("/-verso-data/" ++ name, defer)
   let cssFiles :=
-    state.extraCssFiles.toArray.map (·.filename) ++
+    state.styleSheetNames ++
     state.features.toArray.flatMap (fun f => f.cssFilePaths)
   Html.page toc path textTitle htmlBookTitle contents
     -- The extraCss, extraJs, extraCssFiles, and extraJsFiles in the config are absent here
@@ -546,6 +545,7 @@ def page (toc : List Html.Toc)
     (localItems := localItems)
     (extraStylesheets := cssFiles.toList.map ("/-verso-data/" ++ ·))
     (extraJsFiles := featureJsFiles ++ extraJsFiles)
+    (trailingSlashRedirect := config.trailingSlashRedirect)
     (extraHead := config.extraHead |>.push extraHead)
     (extraContents := config.extraContents)
 
@@ -554,7 +554,11 @@ def relativizeLinks (html : Html) : Html :=
     Html.relativize #[] html
 
 open Output.Html in
-def xref (toc : List Html.Toc) (xrefJson : String) (findJs : String) (state : TraverseState) (config : Config) : Html :=
+/--
+The page `find/`, which redirects a name in a documentation domain to the place that documents it.
+Its script, `find.js` in the site root, reads the names from `xref.json`.
+-/
+def xref (toc : List Html.Toc) (state : TraverseState) (config : Config) : Html :=
   page toc #["find"] "Cross-Reference Redirection" "Cross-Reference Redirection" html%{
     <section>
       <h1 id="title"></h1>
@@ -564,7 +568,7 @@ def xref (toc : List Html.Toc) (xrefJson : String) (findJs : String) (state : Tr
   state
   config
   (localItems := #[])
-  (extraJs := [s!"window.xref = {xrefJson};\n" ++ findJs])
+  (extraHead := html%{<script src="find.js" defer="defer"></script>})
 
 def emitXrefsJson (dir : System.FilePath) (state : TraverseState) : IO Unit := do
   let out := xrefJson state.domains state.externalTags
@@ -572,16 +576,17 @@ def emitXrefsJson (dir : System.FilePath) (state : TraverseState) : IO Unit := d
   let xrefJson := toString out
   IO.FS.writeFile (dir / "xref.json") xrefJson
 
-def emitFindHtml (toc : List Html.Toc) (dir : System.FilePath) (state : TraverseState) (xrefJson : String) (config : Config) : IO Unit := do
+def emitFindHtml (toc : List Html.Toc) (dir : System.FilePath) (state : TraverseState) (config : Config) : IO Unit := do
   emitXrefsJson dir state
+  IO.FS.writeFile (dir / "find.js") find.js
   ensureDir (dir / "find")
   IO.FS.writeFile (dir / "find" / "index.html")
-    (Html.doctype ++ (Hoist.postprocess <| relativizeLinks <| xref toc xrefJson find.js state config).render)
+    (Html.doctype ++ (Hoist.postprocess <| relativizeLinks <| xref toc state config).render)
 
 open Output.Html in
 /--
 Renders the shell HTML for the full-page search results view at `search/index.html`.
-The page reuses the same `<head>` as every other page (so `searchIndex.js`, the combobox,
+The page reuses the same `<head>` as every other page (so the search index, the combobox,
 and the domain-mappers are loaded) and defers all result rendering to `search-page.js`.
 -/
 def searchResultsPage (toc : List Html.Toc) (bookTitle : Html) (state : TraverseState) (config : Config) : Html :=
@@ -603,7 +608,7 @@ def searchResultsPage (toc : List Html.Toc) (bookTitle : Html) (state : Traverse
   Start the xref.json download in parallel with script loading. The search page JS can't fetch it
   until it runs, so without the preload the data fetch sits at the tail of the critical path.
   -/
-  (extraHead := html%{<link rel="preload" href="xref.json" as="fetch"/>})
+  (extraHead := html%{<link rel="preload" href="xref.json" as="fetch" crossorigin="anonymous"/>})
 
 def emitSearchResultsHtml
     (toc : List Html.Toc) (dir : System.FilePath) (bookTitle : Html)
@@ -661,7 +666,7 @@ def emitSearchIndex [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
 
     -- Content-hashed bucket filenames: a 64-bit hash of the inverted index (which
     -- is derived from the same source docs as the buckets) is appended to each
-    -- bucket's filename, and exposed via `window.searchIndexVersion` for the
+    -- bucket's filename, and stored as the index's `version` for the
     -- loader to reconstruct the URL. Since the filename changes whenever the
     -- index changes, bucket files can be served with `Cache-Control: immutable`
     -- — no revalidation RTT per bucket on repeat visits.
@@ -670,21 +675,14 @@ def emitSearchIndex [Monad m] [MonadLiftT IO m] [MonadBuildLog m]
 
     for (bucket, docs) in docBuckets do
       let docJson := bucketDocsToJson docs contextMap
-      IO.FS.writeFile (dir / s!"searchIndex_{bucket}.{version}.js")
-        s!"window.docContents[{bucket}].resolve({docJson.compress});"
+      IO.FS.writeFile (dir / s!"searchIndex_{bucket}.{version}.json") docJson.compress
 
-    -- Per-doc priority map, emitted alongside the elasticlunr index inside the eagerly-loaded
-    -- searchIndex.js. Kept separate from the lazily-fetched per-bucket content so full-text
+    -- Per-doc priority map, emitted alongside the elasticlunr index in the eagerly-loaded
+    -- searchIndex.json. Kept separate from the lazily-fetched per-bucket content so full-text
     -- scoring can consult it without waiting on bucket loads.
     let priorityJson := priorityMapJson indexDocs
 
-    let indexJs := "const __verso_searchIndexData = " ++ indexData ++ ";\n\n"
-    let indexJs := indexJs ++ "const __versoSearchIndex = elasticlunr ? elasticlunr.Index.load(__verso_searchIndexData) : null;\n"
-    let indexJs := indexJs ++ "window.docContents = {};\n"
-    let indexJs := indexJs ++ "window.searchIndex = elasticlunr ? __versoSearchIndex : null;\n"
-    let indexJs := indexJs ++ "window.docPriorities = " ++ priorityJson.compress ++ ";\n"
-    let indexJs := indexJs ++ "window.searchIndexVersion = " ++ toString (Json.str version) ++ ";\n"
-    IO.FS.writeFile (dir / "searchIndex.js") indexJs
+    IO.FS.writeFile (dir / "searchIndex.json") (searchIndexJson indexData version priorityJson)
 
     IO.FS.writeFile (dir / "elasticlunr.min.js") Verso.Output.Html.elasticlunr.js
 
@@ -700,9 +698,9 @@ where
 
 
 /--
-Emits the search box static assets plus a `search-config.js` loaded by every page.
+Emits the search box static assets plus its configuration, `search-config.json`.
 `searchPagePath`, when supplied, is the site-root-relative path of the full-page search
-results view. The combobox reads it via `window.searchPagePath` and enables Enter-to-submit.
+results view. The combobox reads it from the configuration and enables Enter-to-submit.
 -/
 def emitSearchBox
     (dir : System.FilePath) (domains : DomainMappers)
@@ -711,20 +709,18 @@ def emitSearchBox
   ensureDir dir
   for (file, contents) in searchBoxCode do
     IO.FS.writeBinFile (dir / file) contents
-  IO.FS.writeFile (dir / "domain-mappers.js") ((domains.toJs priorities).pretty (width := 70))
+  domains.writeSearchConfig dir priorities searchPagePath
   IO.FS.writeFile (dir / "domain-display.css") domains.quickJumpCss
-  let configJs := match searchPagePath with
-    | some path => s!"window.searchPagePath = {toString (Json.str path)};\n"
-    | none => ""
-  IO.FS.writeFile (dir / "search-config.js") configJs
 
 end
 
 def emitTocResizeJs (dir : System.FilePath) : IO Unit := do
   IO.FS.writeFile (dir / "toc-resize.js") tocResize.js
+  IO.FS.writeFile (dir / "toc-resize-preload.js") tocResizePreload.js
 
 def emitThemeToggleJs (dir : System.FilePath) : IO Unit := do
   IO.FS.writeFile (dir / "theme-toggle.js") themeToggle.js
+  IO.FS.writeFile (dir / "theme-preload.js") themePreload.js
 
 def wordCount
     (wcPath : System.FilePath) (config : Config)
@@ -799,12 +795,10 @@ where
       if let some alt := text.metadata.bind (·.shortTitle) then
         alt
       else titleHtml
-    let xrefJson ← IO.FS.readFile (dir / "xref.json")
-    emitFindHtml toc dir state xrefJson config.toConfig
+    emitFindHtml toc dir state config.toConfig
     if .search ∈ config.features then
       emitSearchResultsHtml toc dir titleToShow state config.toConfig
-    IO.FS.withFile (dir.join "verso-vars.css") .write fun h => do
-      h.putStrLn Html.«verso-vars.css»
+    IO.FS.writeFile (dir.join "verso-vars.css") Html.«verso-vars.css»
     IO.FS.withFile (dir.join "book.css") .write fun h => do
       h.putStrLn Html.Css.pageStyle
     emitTocResizeJs dir
@@ -813,6 +807,7 @@ where
       copyRecursively src (dir.join dest)
     for (src, dest) in config.extraFilesHtml do
       copyRecursively src (dir.join dest)
+    state.checkFileNames
     for f in state.extraJsFiles do
       ensureDir (dir.join "-verso-data")
       (dir / "-verso-data" / f.filename).parent |>.forM fun d => ensureDir d
@@ -873,8 +868,7 @@ where
       if let some alt := text.metadata.bind (·.shortTitle) then
         alt
       else titleHtml
-    IO.FS.withFile (root / "verso-vars.css") .write fun h => do
-      h.putStrLn Html.«verso-vars.css»
+    IO.FS.writeFile (root / "verso-vars.css") Html.«verso-vars.css»
     IO.FS.withFile (root / "book.css") .write fun h => do
       h.putStrLn Html.Css.pageStyle
     emitTocResizeJs root
@@ -886,8 +880,7 @@ where
     state.writeFiles (root / "-verso-data")
 
     emitPart titleToShow authors authorshipNote toc opts ctxt state definitionIds linkTargets {} true config.htmlDepth root text
-    let xrefJson ← IO.FS.readFile (root / "xref.json")
-    emitFindHtml toc root state xrefJson config.toConfig
+    emitFindHtml toc root state config.toConfig
     if .search ∈ config.features then
       emitSearchResultsHtml toc root titleToShow state config.toConfig
 

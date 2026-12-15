@@ -1201,39 +1201,11 @@ def exampleDomainMapper : DomainMapper := {
   className := "example-def",
   -- This is a bit of a hack. Examples with repeated names should really get differing canonical
   -- names, but it's unclear what to use for them. Perhaps it should be the concatenated tags of the
-  -- containing sections, with a sequence number in case of further duplication? For now, this
-  -- fairly complicated mapper does the job. It'd also be good to have a way to show metadata in the
-  -- quick-jump box, with different styling.
-  dataToSearchables :=
-    "(domainData) => {
-  const byName = Object.entries(domainData.contents).flatMap(([key, value]) =>
-    value.map(v => ({
-      context: v.data[`${v.address}#${v.id}`].context,
-      name: v.data[`${v.address}#${v.id}`].display,
-      address: `${v.address}#${v.id}`
-    }))).reduce((acc, obj) => {
-      const key = obj.name;
-      if (!acc.hasOwnProperty(key)) acc[key] = [];
-      acc[key].push(obj);
-      return acc;
-    }, {})
-  return Object.entries(byName).flatMap(([key, value]) => {
-    if (value.length === 0) { return []; }
-    const firstCtxt = value[0].context;
-    let prefixLength = 0;
-    for (let i = 0; i < firstCtxt.length; i++) {
-      if (value.every(v => i < v.context.length && v.context[i] === firstCtxt[i])) {
-        prefixLength++;
-      } else break;
-    }
-    return value.map((v) => ({
-      searchKey: v.context.slice(prefixLength).concat(v.name).join(' › '),
-      address: v.address,
-      domainId: 'Verso.Genre.Manual.example',
-      ref: value
-    }));
-  });
-}"
+  -- containing sections, with a sequence number in case of further duplication? For now, the
+  -- fairly complicated mapper `examples` of the search box (`static-web/search/domain-searchables.js`)
+  -- does the job. It'd also be good to have a way to show metadata in the quick-jump box, with
+  -- different styling.
+  dataToSearchables := .examples
   : DomainMapper }.setFont { family := .code }
 
 section
@@ -1357,15 +1329,7 @@ open Verso.Search in
 def sectionDomainMapper : DomainMapper := {
   displayName := "Section",
   className := "section-domain",
-  dataToSearchables :=
-    "(domainData) =>
-    Object.entries(domainData.contents).map(([key, value]) => ({
-      searchKey: `${value[0].data.sectionNum ?? ''} ${value[0].data.title}`,
-      address: `${value[0].address}#${value[0].id}`,
-      domainId: 'Verso.Genre.Manual.section',
-      ref: value,
-      priority: value[0].data.searchPriority ?? 50,
-    }))"
+  dataToSearchables := .sections
   : DomainMapper }.setFont { family := .structure, weight := .bold }
 
 instance : TraversePart Manual where

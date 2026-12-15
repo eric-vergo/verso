@@ -34,17 +34,38 @@ public def popperJs : JsFile where
     contents := popper.map
   }
 
+/--
+Tippy, in the build that does not add its stylesheet to the page as a `style` element when it loads
+(`tippyCoreCss` is that stylesheet as a file), so that a page needs no inline style for it.
+-/
 public def tippyJs : JsFile where
-  filename := "tippy-bundle.umd.min.js"
-  contents := tippy
+  filename := "tippy.umd.min.js"
+  after := #["popper.min.js"]
+  contents := tippy.headless
   sourceMap? := some {
-    filename := "tippy-bundle.umd.min.js.map"
-    contents := tippy.map
+    filename := "tippy.umd.min.js.map"
+    contents := tippy.headless.map
   }
+
+/-- Tippy's own stylesheet. -/
+public def tippyCoreCss : CssFile where
+  filename := "tippy.css"
+  contents := tippy.css
 
 public def tippyCss : CssFile where
   filename := "tippy-border.css"
   contents := tippy.border.css
+
+/-- The stylesheet of highlighted Lean code. -/
+public def highlightedCodeCss : CssFile where
+  filename := "verso-highlighted-code.css"
+  contents := ⟨highlightingStyle⟩
+
+/-- The script that shows the hovers of highlighted Lean code. -/
+public def highlightedCodeJs : JsFile where
+  filename := "verso-highlighted-code.js"
+  contents := ⟨highlightedCode.js⟩
+  sourceMap? := none
 
 /--
 The assets for highlighted Lean code and its hovers. KaTeX is used because docstring hovers may
@@ -52,10 +73,8 @@ include math.
 -/
 public def highlightAssets : HtmlAssets where
   features := {.KaTeX}
-  extraCss := { CSS.mk highlightingStyle }
-  extraJs := { JS.mk highlightingJs }
-  extraJsFiles := { popperJs, tippyJs }
-  extraCssFiles := { tippyCss }
+  extraJsFiles := { popperJs, tippyJs, highlightedCodeJs }
+  extraCssFiles := { tippyCoreCss, tippyCss, highlightedCodeCss }
   licenseInfo := { tippy.js, popper.js }
 
 public instance : CanHighlightCode BlockDescr where

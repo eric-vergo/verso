@@ -10,9 +10,9 @@
 // has no knowledge of the mobile breakpoint. On mobile the handle is `display: none`,
 // so its pointer and keyboard listeners never fire there.
 //
-// A tiny inline script in the page head applies the saved width before first paint to
-// avoid a flash of the default width; this file repeats that application defensively
-// and wires up the interactive resizing.
+// A small script in the page head (toc-resize-preload.js) applies the saved width before
+// first paint to avoid a flash of the default width; this file repeats that application
+// defensively and wires up the interactive resizing.
 
 (function () {
     const STORAGE_KEY = "verso-toc-width";
@@ -23,6 +23,21 @@
     const MIN_MAIN_WIDTH = 320;
     const KEY_STEP = 16;
     const KEY_STEP_LARGE = 64;
+
+    // On mobile, clicking the backdrop beside the open ToC closes it by clicking the
+    // ToC toggle.
+    function wireBackdrop() {
+        const backdrop = document.querySelector(".toc-backdrop");
+        if (!backdrop) return;
+        backdrop.addEventListener("click", () => {
+            document.getElementById("toggle-toc-click")?.click();
+        });
+    }
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", wireBackdrop);
+    } else {
+        wireBackdrop();
+    }
 
     const handleEl = document.querySelector(".toc-resize-handle");
     const tocEl = document.getElementById("toc");

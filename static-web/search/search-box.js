@@ -17,20 +17,40 @@ import { InputAbbreviationRewriter } from "./unicode-input-component.min.js";
 const fuzzysort = /** @type {{fuzzysort: Fuzzysort.Fuzzysort}} */ (/** @type {unknown} */ (window))
     .fuzzysort;
 
-const searchIndex = /** @type {{searchIndex: TextSearchIndex}} */ (/** @type {unknown} */ (window))
-    .searchIndex;
+/**
+ * The full-text search index, once `loadSearchIndex` has loaded it. Until then, and on a site
+ * without one, full-text search finds nothing.
+ * @type {TextSearchIndex}
+ */
+let searchIndex = null;
+
+/**
+ * The version of the full-text search index, which names the files of its document buckets.
+ * @type {string}
+ */
+let searchIndexVersion = "";
+
+/**
+ * Waits for the full-text search index that `search-index.js` loads, and searches it from then on.
+ * Resolves to the documents' priorities (none without an index).
+ * @return {Promise<Record<string, number>>}
+ */
+export const loadSearchIndex = async () => {
+    const loaded = await /** @type {any} */ (window).versoSearchIndex;
+    if (!loaded) return {};
+    searchIndex = loaded.index;
+    searchIndexVersion = loaded.version;
+    return loaded.docPriorities;
+};
 
 /**
  * @typedef {{id: string, header: string, context: string, contents: string}} DocContent
- * @typedef {Promise<Record<number, DocContent>> & {resolve?: (data : any) => void}} DocContentPromise
  */
 /**
- * @type {Record<string, DocContentPromise>}
+ * The documents of each bucket of the full-text index, loaded when first needed.
+ * @type {Map<number, Promise<Record<string, DocContent>>>}
  */
-const docContents = ((/** @type {any} */ windowAny) => {
-    if (!windowAny.docContents) windowAny.docContents = {};
-    return windowAny.docContents;
-})(window);
+const docContents = new Map();
 
 /**
  * A single ranked hit: either a semantic (fuzzysort) match against a `Searchable`, or a
@@ -374,34 +394,33 @@ const docBucket = (ref) => {
  * @param {string} ref
  * @return {Promise<Record<string, DocContent>>}
  */
-const loadBucket = async (ref) => {
+const loadBucket = (ref) => {
     const bucket = docBucket(ref);
-    let bucketDocs = docContents[bucket];
+    const bucketDocs = docContents.get(bucket);
     if (bucketDocs) {
         return bucketDocs;
     }
 
-    /** @type {(data : any) => void} */
-    let resolveFun = () => {};
-    /** @type {DocContentPromise} */
-    const promise = new Promise((resolve) => {
-        resolveFun = resolve;
-    });
-    promise.resolve = resolveFun;
-    docContents[bucket] = promise;
-    const script = document.createElement("script");
-    // `window.searchIndexVersion` is emitted by the Lean side alongside the
-    // inverted index. Its value is a content hash of the index, so bucket
-    // filenames change whenever the index does — letting the bucket files be
-    // served with `Cache-Control: immutable` (no revalidation RTT on repeat
-    // visits).
-    const version = /** @type {any} */ (window).searchIndexVersion;
+    // The version is emitted by the Lean side alongside the inverted index. Its
+    // value is a content hash of the index, so bucket filenames change whenever
+    // the index does — letting the bucket files be served with
+    // `Cache-Control: immutable` (no revalidation RTT on repeat visits).
     // Bucket files are emitted into the same directory as this script, so resolving
     // against the module's own URL finds them wherever the genre put the search assets.
-    script.src = new URL(`searchIndex_${bucket}.${version}.js`, import.meta.url).href;
-    document.head.appendChild(script);
-
-    return await docContents[bucket];
+    const url = new URL(`searchIndex_${bucket}.${searchIndexVersion}.json`, import.meta.url);
+    /** @type {Promise<Record<string, DocContent>>} */
+    const promise = fetch(url).then((response) => {
+        if (!response.ok) {
+            throw new Error(
+                `Failed to load ${url.href}: ${response.status} ${response.statusText}`,
+            );
+        }
+        return response.json();
+    });
+    docContents.set(bucket, promise);
+    // A failed load is tried again when the bucket is next needed.
+    promise.catch(() => docContents.delete(bucket));
+    return promise;
 };
 
 /**

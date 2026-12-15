@@ -14,6 +14,7 @@ public import VersoManual.HighlightedCode
 public import VersoManual.InlineLean.Outputs
 public meta import VersoManual.InlineLean.Outputs
 public import SubVerso.Examples
+import VersoManual.WebAssets
 
 public section
 
@@ -34,49 +35,7 @@ block_extension Block.syntaxError via withHighlighting where
     some <| fun _ go _ _ content => do
       pure <| .seq <| ← content.mapM fun b => do
         pure <| .seq #[← go b, .raw "\n"]
-  extraCss := [
-    r"
-.syntax-error {
-  white-space: normal;
-}
-.syntax-error::before {
-  counter-reset: linenumber;
-}
-.syntax-error > .line {
-  display: block;
-  white-space: pre;
-  counter-increment: linenumber;
-  font-family: var(--verso-code-font-family);
-}
-.syntax-error > .line::before {
-  -webkit-user-select: none;
-  display: inline-block;
-  content: counter(linenumber);
-  border-right: 1px solid var(--verso-border-color, #ddd);
-  width: 2em;
-  padding-right: 0.25em;
-  margin-right: 0.25em;
-  font-family: var(--verso-code-font-family);
-  text-align: right;
-}
-
-:is(.syntax-error > .line):has(.parse-message)::before {
-  color: var(--verso-message-error-color);
-  font-weight: bold;
-}
-
-.syntax-error .parse-message > code.hover-info {
-  display:none;
-}
-
-.syntax-error .parse-message {
-  white-space: pre;
-  text-decoration-skip-ink: none;
-  color: var(--verso-message-error-color);
-  font-weight: 600;
-}
-"
-  ]
+  extraCssFiles := {syntaxErrorCss}
   toHtml :=
     open Verso.Output Html in
     some <| fun _ _ _ data _ => do

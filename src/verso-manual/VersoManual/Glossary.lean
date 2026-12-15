@@ -14,6 +14,7 @@ public import VersoManual.Basic
 public import VersoManual.Glossary.Norm
 public meta import VersoManual.Glossary.Norm
 public import Verso.Doc.Elab.Monad
+import VersoManual.WebAssets
 
 open Verso Genre Manual ArgParse
 open Verso.Doc.Elab
@@ -52,7 +53,6 @@ private theorem glossaryState.isPublic : NameMap.isPublic glossaryState := by gr
 
 public def Inline.deftech : Inline where
   name := `Verso.Genre.Manual.deftech
-
 
 
 open Lean in
@@ -105,14 +105,7 @@ open Verso.Search in
 def technicalTermDomainMapper : DomainMapper := {
   displayName := "Terminology",
   className := "tech-term-domain",
-  dataToSearchables :=
-    "(domainData) =>
-  Object.entries(domainData.contents).map(([key, value]) => ({
-    searchKey: value[0].data.term,
-    address: `${value[0].address}#${value[0].id}`,
-    domainId: 'Verso.Genre.Manual.doc.tech',
-    ref: value,
-  }))"
+  dataToSearchables := .dataField "term"
   : DomainMapper }.setFont { family := .text }
 
 @[inline_extension deftech]
@@ -257,19 +250,4 @@ public def tech.descr : InlineDescr where
           reportError s!"Remote {r.quote} not found in {(← readThe AllRemotes).allRemotes.keys}" loc
           content.mapM go
 
-  extraCss := [
-    r#"
-a.technical-term {
-  color: inherit;
-  text-decoration: currentcolor underline dotted;
-}
-a.technical-term:hover {
-  text-decoration: currentcolor underline solid;
-}
-/* Highlight the clicked term */
-.def-technical-term:target {
-  background-color: var(--verso-selected-color);
-  outline: auto;
-}
-"#
-  ]
+  extraCssFiles := {glossaryCss}

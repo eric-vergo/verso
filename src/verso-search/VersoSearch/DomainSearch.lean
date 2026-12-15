@@ -26,6 +26,59 @@ namespace Verso.Search
 open Lean
 
 /--
+How a documentation domain's entries in {lit}`xref.json` become searchable items.
+
+All but {name (full := Searchables.js)}`js` name code that the search box itself provides, so the
+site needs no code generated for the domain. Each such entry's link is the address and id of its
+first item.
+-/
+public inductive Searchables where
+  /--
+  JavaScript code: a function from the domain's entry in {lit}`xref.json` to an array of searchable
+  items. The search box loads it from a module that is generated for the site.
+  -/
+  | js (code : String)
+  /-- Each canonical name of the domain is searched for. -/
+  | names
+  /-- The field {lit}`field` of the data of each name's first item is searched for. -/
+  | dataField (field : String)
+  /--
+  Sections: the section number and title of each, ranked by the section's search priority (the
+  data fields {lit}`sectionNum`, {lit}`title` and {lit}`searchPriority`).
+  -/
+  | sections
+  /--
+  Definitions in examples: each name, with as much of its context as tells apart the examples that
+  define the same name (the data of each item, keyed by its address, has {lit}`display` and
+  {lit}`context`).
+  -/
+  | examples
+  /--
+  Suggestions: the search term of each (the data field {lit}`searchTerm`), shown with the name it
+  suggests (the data field {lit}`suggestedRedirect`).
+  -/
+  | suggestions
+deriving Repr, DecidableEq, ToJson, FromJson
+
+/--
+JavaScript code is a way of making searchable items, so a domain mapper's
+{lit}`dataToSearchables` can be given as code.
+-/
+public instance : Coe String Searchables := ⟨.js⟩
+
+/--
+The description of a way of making searchable items that the search box reads from
+{lit}`search-config.json`, or {lean}`none` for JavaScript code.
+-/
+public def Searchables.toConfig? : Searchables → Option Json
+  | .js _ => none
+  | .names => some <| json%{"kind": "names"}
+  | .dataField field => some <| json%{"kind": "dataField", "field": $field}
+  | .sections => some <| json%{"kind": "sections"}
+  | .examples => some <| json%{"kind": "examples"}
+  | .suggestions => some <| json%{"kind": "suggestions"}
+
+/--
 Transforms data in a Verso documentation domain into a quick-jump item.
 -/
 public structure DomainMapper where
@@ -42,8 +95,8 @@ public structure DomainMapper where
   -/
   className : String
   /--
-  JavaScript code to transform items from the domain's serialization in {lit}`xref.json` into
-  searchable items.
+  How to transform items from the domain's serialization in {lit}`xref.json` into searchable
+  items: one of the ways that the search box provides, or JavaScript code.
 
   Searchable items are JavaScript objects with the following fields:
    * {lit}`searchKey` is the string used for fuzzy matching against the user's input
@@ -52,7 +105,7 @@ public structure DomainMapper where
    * {lit}`ref` is a representation of the value itself, used for equality comparison in case of
      duplicate search keys
   -/
-  dataToSearchables : String
+  dataToSearchables : Searchables
   /--
   CSS to be used in the quick-jump box to customize results from the given domain.
   -/
@@ -78,30 +131,37 @@ public structure DomainMapper where
 deriving Repr, DecidableEq, ToJson, FromJson
 
 /--
-Constructs a domain mapper with default code for the {name}`dataToSearchables` field.
+Constructs a domain mapper whose searchable items are the domain's canonical names
+({name (full := Searchables.names)}`names`).
 
-This default code is suitable when the canonical name of the object is the string that users should search for.
+This is suitable when the canonical name of the object is the string that users should search for.
 -/
-public def DomainMapper.withDefaultJs (domain : Lean.Name) (displayName className : String) (css : Option String := none) : DomainMapper where
+public def DomainMapper.withDefaultJs (_domain : Lean.Name) (displayName className : String) (css : Option String := none) : DomainMapper where
   displayName := displayName
   className := className
   quickJumpCss := css
-  dataToSearchables :=
-    "(domainData) =>
-  Object.entries(domainData.contents).map(([key, value]) => ({
-    searchKey: key,
-    address: `${value[0].address}#${value[0].id}`,
-    domainId: '" ++ domain.toString ++ "',
-    ref: value,
-  }))"
+  dataToSearchables := .names
 
 /--
-Generates JavaScript code for the provided domain mapper.
+Is the mapper JavaScript code, which the search box loads from a generated module, rather than a
+description in {lit}`search-config.json`?
 -/
-public def DomainMapper.toJs (mapper : DomainMapper) : Std.Format :=
+public def DomainMapper.isCode (mapper : DomainMapper) : Bool :=
+  mapper.dataToSearchables matches .js _ || mapper.customRender.isSome
+
+/--
+Generates JavaScript code for the provided domain mapper of the domain {name}`domain`. A way of
+making searchable items that the search box provides becomes a call of {lit}`searchablesOf`, from
+the search box's module {lit}`domain-searchables.js`.
+-/
+public def DomainMapper.toJs (mapper : DomainMapper) (domain : String) : Std.Format :=
+  let code := match mapper.dataToSearchables with
+    | .js code => code
+    | other =>
+      s!"searchablesOf({(Json.str domain).compress}, {(other.toConfig?.getD .null).compress})"
   .nest 2 <| .group <|
     .text "{" ++ .line ++
-    .nest 2 (.group ("dataToSearchables:" ++ .line ++ mapper.dataToSearchables)) ++ "," ++ .line ++
+    .nest 2 (.group ("dataToSearchables:" ++ .line ++ code)) ++ "," ++ .line ++
     .nest 2 (.group ("className:" ++ .line ++ .text mapper.className.quote)) ++ "," ++ .line ++
     .nest 2 (.group ("displayName:" ++ .line ++ .text mapper.displayName.quote)) ++ "," ++ .line ++
     (match mapper.customRender with
@@ -211,38 +271,69 @@ A mapping from Verso domain names to their search customizations.
 -/
 public abbrev DomainMappers : Type := HashMap String DomainMapper
 
+/-- The domains of {name}`mappers` with their mappers, sorted by name. -/
+private def DomainMappers.sorted (mappers : DomainMappers) : Array (String × DomainMapper) :=
+  mappers.toArray.qsort (·.1 < ·.1)
+
 open Std.Format in
 /--
-Generates code for the provided collection of domain mappers, constructing a JS constant named
-{lit}`domainMappers` that's suitable for the quick-jump feature. Also emits a {lit}`searchPriorities`
-constant carrying the global full-text / semantic multipliers.
+Generates a JavaScript module that exports, as {lit}`domainMappers`, the mappers of
+{name}`mappers` that are code ({name}`DomainMapper.isCode`). The search box loads it as
+{lit}`custom-domain-mappers.js` when the search configuration says that there is one
+({lit}`DomainMappers.searchConfig`).
 -/
-public def DomainMappers.toJs (mappers : DomainMappers) (priorities : SearchPriorities := {}) : Std.Format :=
-  let ms := mappers.fold (init := nil) fun code dom m => code ++ line ++ line ++ gen dom m
-  let ms' := mappers.keys.map fun dom => nest 2 <| group <| text dom.quote ++ ":" ++ line ++ jsName dom
-  -- Emit per-domain priorities as a JS object literal so the browser can look up a domain's
-  -- priority by id in one step.
-  let domEntries : List Std.Format := priorities.domains.foldl (init := []) fun acc k p =>
-    (nest 2 <| group <| text k.toString.quote ++ ":" ++ line ++ text (toString p.val)) :: acc
-  let domEntries := domEntries.reverse
-  let domainsLit :=
-    group (nest 2 ("{" ++ (text "," ++ line).joinSep domEntries) ++ line ++ "}")
-  let prio :=
-    group (nest 2 (
-      "export const searchPriorities = {" ++ line ++
-      nest 2 ("semantic: " ++ text (toString priorities.semantic.val) ++ "," ++ line ++
-              "fullText: " ++ text (toString priorities.fullText.val) ++ "," ++ line ++
-              "domains: " ++ domainsLit) ++ line ++
-      "};"))
-  ms ++ line ++ line ++
-  group (nest 2 ("export const domainMappers = {" ++ (text "," ++ line).joinSep ms') ++ line ++ "};") ++
-  line ++ line ++ prio
+public def DomainMappers.toJs (mappers : DomainMappers) : Std.Format :=
+  let code := mappers.sorted.filter (·.2.isCode)
+  let ms := code.foldl (init := nil) fun out (dom, m) => out ++ line ++ line ++ gen dom m
+  let ms' := code.toList.map fun (dom, _) =>
+    nest 2 <| group <| text dom.quote ++ ":" ++ line ++ jsName dom
+  "import { searchablesOf } from \"./domain-searchables.js\";" ++ ms ++ line ++ line ++
+  group (nest 2 ("export const domainMappers = {" ++ (text "," ++ line).joinSep ms') ++ line ++ "};")
 where
   gen (dom : String) (m : DomainMapper) :=
     text typeComment ++ line ++
-    nest 2 (group (text "const " ++ text (jsName dom) ++ " = " ++ m.toJs ++ ";"))
+    nest 2 (group (text "const " ++ text (jsName dom) ++ " = " ++ m.toJs dom ++ ";"))
 
   typeComment := "/**\n * @type {DomainMapper}\n */"
+
+/--
+The configuration of the search box, which it reads from {lit}`search-config.json`: the path of the
+full-page search view ({lit}`searchPagePath`, or {lit}`null`), the priorities of results
+({lit}`priorities`), each domain whose mapper is not code with its display name, its class and the
+way of making its searchable items ({lit}`domains`), and whether the other mappers are in a
+generated module ({lit}`customDomains`, see {name}`DomainMappers.toJs`).
+-/
+public def DomainMappers.searchConfig (mappers : DomainMappers) (priorities : SearchPriorities := {})
+    (searchPagePath : Option String := none) : Json :=
+  let domains := mappers.sorted.filterMap fun (dom, m) => do
+    guard !m.isCode
+    let searchables ← m.dataToSearchables.toConfig?
+    pure (dom, json%{"displayName": $m.displayName, "className": $m.className,
+      "searchables": $searchables})
+  let domainPriorities := priorities.domains.foldl (init := Json.mkObj []) fun obj k p =>
+    obj.setObjVal! k.toString (toJson p.val)
+  json%{
+    "searchPagePath": $searchPagePath,
+    "priorities": {
+      "semantic": $priorities.semantic.val,
+      "fullText": $priorities.fullText.val,
+      "domains": $domainPriorities
+    },
+    "domains": $(Json.mkObj domains.toList),
+    "customDomains": $(mappers.toArray.any (·.2.isCode))
+  }
+
+/--
+Writes the search box's configuration for {name}`mappers` into {name}`dir`:
+{lit}`search-config.json` ({name}`DomainMappers.searchConfig`) and, when some mapper is code,
+{lit}`custom-domain-mappers.js` ({name}`DomainMappers.toJs`).
+-/
+public def DomainMappers.writeSearchConfig (mappers : DomainMappers) (dir : System.FilePath)
+    (priorities : SearchPriorities := {}) (searchPagePath : Option String := none) : IO Unit := do
+  IO.FS.writeFile (dir / "search-config.json")
+    ((mappers.searchConfig priorities searchPagePath).pretty ++ "\n")
+  if mappers.toArray.any (·.2.isCode) then
+    IO.FS.writeFile (dir / "custom-domain-mappers.js") ((mappers.toJs).pretty (width := 70) ++ "\n")
 
 /--
 Collects the CSS customizations for each domain.
@@ -266,9 +357,8 @@ open Verso.BinFiles
 The search box code
 -/
 public def searchBoxCode : Array (String × ByteArray) :=
-  (include_bin_dir "../../../static-web/search").filterMap fun (name, contents) =>
-    if name.endsWith "domain-mappers.js" then none
-    else some (name.dropPrefix "../../../static-web/search/" |>.copy, contents)
+  (include_bin_dir "../../../static-web/search").map fun (name, contents) =>
+    (name.dropPrefix "../../../static-web/search/" |>.copy, contents)
 
 end
 
@@ -293,8 +383,7 @@ public def searchAssetTags (searchDir : String := "-verso-search") : Html :=
   html%{
     <script defer="defer" src={s!"{d}elasticlunr.min.js"}></script>
     <script defer="defer" src={s!"{d}fuzzysort.min.js"}></script>
-    <script defer="defer" src={s!"{d}searchIndex.js"}></script>
-    <script defer="defer" src={s!"{d}search-config.js"}></script>
+    <script defer="defer" src={s!"{d}search-index.js"}></script>
     <script type="module" src={s!"{d}search-init.js"}></script>
     <link rel="stylesheet" href={s!"{d}search-box.css"}/>
     <link rel="stylesheet" href={s!"{d}search-page.css"}/>

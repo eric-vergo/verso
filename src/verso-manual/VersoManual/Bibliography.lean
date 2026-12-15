@@ -15,6 +15,7 @@ public import MultiVerso.Slug
 public import VersoManual.Basic
 public import VersoManual.Marginalia
 public meta import Verso.Doc.Elab.Monad
+import VersoManual.WebAssets
 
 public section
 
@@ -392,8 +393,8 @@ inline_extension Inline.cite (citations : List Citable) (style : Style := .paren
         | .error e => reportError s!"Failed to deserialize citation: {e}"; return .empty
         | .ok (v' : List Citable) =>
           Citable.inlineTeX go v' v.2
-  extraCss := [Marginalia.css]
-  extraJs := [Marginalia.js]
+  extraCssFiles := {marginaliaCss}
+  extraJsFiles := {marginaliaJs}
   toHtml :=
     open Verso.Output.Html Doc.Html.HtmlT in
     some <| fun go id data _content => do -- TODO repurpose "content" for e.g. "page 5"

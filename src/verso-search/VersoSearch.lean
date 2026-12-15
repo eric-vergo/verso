@@ -951,7 +951,7 @@ public def priorityMapJson (docs : Array IndexDoc) : Lean.Json :=
 
 /--
 Serializes one bucket's documents for the lazily-fetched
-{lit}`searchIndex_<bucket>.js` files. Each document's stored fields are emitted as a
+{lit}`searchIndex_<bucket>.<version>.json` files. Each document's stored fields are emitted as a
 JSON object, and {name}`IndexDoc.context` (looked up by ref in the supplied context
 map) is merged in as a {lit}`"context"` property so the search UI can render
 breadcrumbs even though {lit}`context` is no longer part of the inverted index.
@@ -978,6 +978,19 @@ available.
 public def refContextMap (docs : Array IndexDoc) : HashMap String String :=
   docs.foldl (init := {}) fun m d =>
     m.insert d.id ("\t".intercalate d.context.toList)
+
+/--
+The contents of {lit}`searchIndex.json`, the full-text index that the search box loads on every
+page: an object with the serialized elasticlunr index {name}`index`, the index's {name}`version`,
+which names the files of its document buckets ({lit}`searchIndex_<bucket>.<version>.json`), and the
+documents' {name}`priorities` ({name}`priorityMapJson`). The index is passed already serialized,
+since its serialization is also what its version is computed from.
+-/
+public def searchIndexJson (index : String) (version : String)
+    (priorities : Lean.Json := Lean.Json.mkObj []) : String :=
+  "{\"version\":" ++ (Lean.Json.str version).compress ++
+    ",\"priorities\":" ++ priorities.compress ++
+    ",\"index\":" ++ index ++ "}"
 
 /--
 Renders a {lean}`UInt64` as a fixed-width 16-character lowercase hex string (padded
