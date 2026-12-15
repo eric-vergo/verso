@@ -1,62 +1,63 @@
 .example-file {
-  white-space: normal;
-  font-family: var(--verso-structure-font-family);
-  margin: 1rem;
-  width: fit-content;
-  border: 1px solid var(--verso-border-color, #ddd);
-  padding: 0.5rem;
+    white-space: normal;
+    font-family: var(--verso-structure-font-family);
+    margin: 1rem;
+    width: fit-content;
+    border: 1px solid var(--verso-border-color, #ddd);
+    padding: 0.5rem;
 
-  /* These are necessary for the container to behave nicely on mobile */
-  overflow-x: auto;
-  max-width: 100%;
-  box-sizing: border-box;
+    /* These are necessary for the container to behave nicely on mobile */
+    overflow-x: auto;
+    max-width: 100%;
+    box-sizing: border-box;
 }
 .example-file::before {
-  counter-reset: linenumber;
+    counter-reset: linenumber;
 }
 .example-file > .line {
-  display: block;
-  white-space: pre;
-  counter-increment: linenumber;
-  font-family: var(--verso-code-font-family);
+    display: block;
+    white-space: pre;
+    counter-increment: linenumber;
+    font-family: var(--verso-code-font-family);
 }
 .example-file > .line::before {
-  -webkit-user-select: none;
-  display: inline-block;
-  content: counter(linenumber);
-  border-right: 1px solid var(--verso-border-color, #ddd);
-  width: 2em;
-  padding-right: 0.25em;
-  margin-right: 0.25em;
-  font-family: var(--verso-code-font-family);
-  text-align: right;
+    -webkit-user-select: none;
+    display: inline-block;
+    content: counter(linenumber);
+    border-right: 1px solid var(--verso-border-color, #ddd);
+    width: 2em;
+    padding-right: 0.25em;
+    margin-right: 0.25em;
+    font-family: var(--verso-code-font-family);
+    text-align: right;
 }
 .example-file > .line::after {
-  -webkit-user-select: none;
-  display: inline-block;
-  content: "⏎";
-  opacity: 0;
+    -webkit-user-select: none;
+    display: inline-block;
+    content: "⏎";
+    opacity: 0;
 }
 .example-file > .line:hover::after {
-  opacity: 1;
+    opacity: 1;
 }
-.example-file > .line:hover, .example-file > .line:hover::before {
-  background-color: var(--verso-code-hover-bg-color, #eee);
+.example-file > .line:hover,
+.example-file > .line:hover::before {
+    background-color: var(--verso-code-hover-bg-color, #eee);
 }
 .example-file > .empty {
-  display: block;
-  white-space: pre;
-  font-family: var(--verso-code-font-family);
-  font-style: italic;
+    display: block;
+    white-space: pre;
+    font-family: var(--verso-code-font-family);
+    font-style: italic;
 }
 .example-file > .empty::before {
-  -webkit-user-select: none;
-  display: inline-block;
-  content: "";
-  border-right: 1px solid var(--verso-border-color, #ddd);
-  width: 2em;
-  padding-right: 0.25em;
-  margin-right: 0.25em;
-  font-family: var(--verso-code-font-family);
-  text-align: right;
+    -webkit-user-select: none;
+    display: inline-block;
+    content: "";
+    border-right: 1px solid var(--verso-border-color, #ddd);
+    width: 2em;
+    padding-right: 0.25em;
+    margin-right: 0.25em;
+    font-family: var(--verso-code-font-family);
+    text-align: right;
 }

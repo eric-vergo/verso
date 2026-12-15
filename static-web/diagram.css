@@ -1,6 +1,6 @@
 .diagram svg text[font-family="text"] {
-  font-family: var(--verso-text-font-family);
+    font-family: var(--verso-text-font-family);
 }
 .diagram svg text[font-family="monospace"] {
-  font-family: var(--verso-code-font-family);
+    font-family: var(--verso-code-font-family);
 }
