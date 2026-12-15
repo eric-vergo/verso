@@ -20,14 +20,14 @@ open Lean (Html)
 open Verso.Genre.Manual.Html
 
 /-- The code that `html` carries inline, one description per occurrence. -/
-partial def inlineCode : Html → Array String
+def inlineCode : Html → Array String
   | .element "script" attrs children =>
     (if attrs.any (·.1 == "src") then #[] else #["script"]) ++ inlineCode children
   | .element "style" _ children => #["style"] ++ inlineCode children
   | .element tag attrs children =>
     attrs.filterMap (fun (name, _) => if name.startsWith "on" then some s!"{tag} {name}" else none)
       ++ inlineCode children
-  | .seq children => children.flatMap inlineCode
+  | .seq children => children.attach.flatMap fun ⟨child, _⟩ => inlineCode child
   | .raw s =>
     if (s.splitOn "<script").length > 1 || (s.splitOn "<style").length > 1 then #["raw"] else #[]
   | .text _ => #[]
