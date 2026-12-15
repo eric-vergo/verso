@@ -100,10 +100,18 @@ window.onload = async () => {
         });
     }
     // Add hovers
-    // Pages may provide their own source of hover content as `window.versoLoadDocData`.
-    const versoDocData = await (window.versoLoadDocData
-        ? window.versoLoadDocData()
-        : fetch("-verso-docs.json").then((resp) => resp.json()));
+    // Pages may provide their own source of hover content as `window.versoLoadDocData`. Leaving
+    // the page while the hover data loads aborts the fetch.
+    const loadedDocData = await (
+        window.versoLoadDocData
+            ? window.versoLoadDocData()
+            : fetch("-verso-docs.json").then((resp) => resp.json())
+    ).catch((error) => {
+        console.error("Failed to load hover data:", error);
+        return null;
+    });
+    if (!loadedDocData) return;
+    const versoDocData = loadedDocData;
 
     function hideParentTooltips(element) {
         let parent = element.parentElement;

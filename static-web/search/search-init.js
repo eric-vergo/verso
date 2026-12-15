@@ -9,7 +9,7 @@
 import { domainMappers, searchPagePath, searchPriorities } from "./domain-mappers.js";
 import { loadSearchIndex, registerSearch } from "./search-box.js";
 
-/** Whether the page loads a full-text search index (`search-index.js`). */
+/** Whether the page loads a full-text search index (`search-index.js`); see also below. */
 const hasSearchIndex = "versoSearchIndex" in window;
 
 // TODO: add the search box to the template
@@ -60,6 +60,9 @@ const buildSearchBox = () => {
 
 // Initialize search box
 const data = fetch("xref.json").then((data) => data.json());
+// Leaving the page before `load` aborts the fetch. The rejection is handled here because the
+// handler that reports failures is attached only on `load`.
+data.catch(() => {});
 const docPrioritiesPromise = loadSearchIndex();
 /**
  * Runs `f` once the page has loaded. The configuration that this module imports is fetched, so the
@@ -80,6 +83,14 @@ whenLoaded(() => {
     const mount = document.querySelector("header");
     if (!mount) return;
     mount.append(buildSearchBox());
+    // The placeholder offers full-text search while the page loads the index; if the index cannot
+    // be loaded, only names can be found, and the placeholder says so.
+    /** @type {Promise<unknown> | undefined} */
+    const indexPromise = /** @type {any} */ (window).versoSearchIndex;
+    indexPromise?.then((loaded) => {
+        if (!loaded)
+            document.getElementById("cb1-input")?.setAttribute("placeholder", "Jump to...");
+    });
     const searchWrapper = document.querySelector(".combobox-list");
     if (!(searchWrapper instanceof HTMLElement)) return;
     Promise.all([data, docPrioritiesPromise]).then(([data, docPriorities]) => {

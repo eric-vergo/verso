@@ -30,20 +30,54 @@ import { renderSuggestion, searchablesOf } from "./domain-searchables.js";
 
 const configUrl = new URL("search-config.json", import.meta.url);
 
-/** @type {SiteSearchConfig} */
-const config = await fetch(configUrl).then((response) => {
-    if (!response.ok) {
-        throw new Error(
-            `Failed to load ${configUrl.href}: ${response.status} ${response.statusText}`,
-        );
+/**
+ * The configuration of a site whose configuration cannot be loaded: no domains, so the search box
+ * finds no names, and no search page.
+ * @type {SiteSearchConfig}
+ */
+const emptyConfig = { searchPagePath: null, priorities: {}, domains: {}, customDomains: false };
+
+/**
+ * Loads the site's configuration. A failure (also a load that leaving the page aborts) is logged,
+ * and the search box goes on without domains rather than failing the modules that import this one.
+ * @returns {Promise<SiteSearchConfig>}
+ */
+const loadConfig = async () => {
+    try {
+        const response = await fetch(configUrl);
+        if (!response.ok) {
+            throw new Error(
+                `Failed to load ${configUrl.href}: ${response.status} ${response.statusText}`,
+            );
+        }
+        return /** @type {SiteSearchConfig} */ (await response.json());
+    } catch (error) {
+        console.warn("The search box's configuration is unavailable:", error);
+        return emptyConfig;
     }
-    return response.json();
-});
+};
+
+/**
+ * Loads the site's mappers that are code, when it has some. A failure is logged, and the search box
+ * goes on without them.
+ * @param {SiteSearchConfig} config
+ * @returns {Promise<DomainMappers>}
+ */
+const loadCustomMappers = async (config) => {
+    if (!config.customDomains) return {};
+    try {
+        const url = new URL("custom-domain-mappers.js", import.meta.url).href;
+        return (await import(url)).domainMappers;
+    } catch (error) {
+        console.warn("The site's own domain mappers are unavailable:", error);
+        return {};
+    }
+};
+
+const config = await loadConfig();
 
 /** @type {DomainMappers} */
-const customMappers = config.customDomains
-    ? (await import(new URL("custom-domain-mappers.js", import.meta.url).href)).domainMappers
-    : {};
+const customMappers = await loadCustomMappers(config);
 
 /**
  * The domain mappers of the site, by domain name.
