@@ -36,7 +36,10 @@ search box):
 - Raw inline HTML in a docstring is shown as text instead of making the build
   fail.
 - The find page keeps its title when no name is given.
-- A page's title carries its part's id, so links to the page's tag resolve.
+- A regression test checks that a page title carries its part’s id.
+- Distinct section names can share a slug. Generated permalinks keep the
+  exact name. A historical slug opens its only match or lists the choices.
+  Generated page names also avoid collisions on case-insensitive volumes.
 - The manual genre puts no inline script, inline style or event-handler
   attribute of its own into a page (a site's own `extraCss` and `extraJs`
   stay inline), so a site can be served under a content security policy

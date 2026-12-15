@@ -12,7 +12,7 @@
  * @typedef {Record<string, Item[]>} DomainData // A mapping from canonical names to metadata. The array is usually a singleton.
  * @typedef {{title: string | null, description: string | null, contents: DomainData}} Domain
  * @typedef {Record<string, Domain>} XRef
- * @typedef {Item & {domain: string}} Option // An item together with the name of the domain that contains it.
+ * @typedef {Item & {domain: string, name: string}} Option // An item together with the name of the domain that contains it.
  */
 
 /**
@@ -98,37 +98,34 @@ function showWith(setTitle, title, ...message) {
 }
 
 /**
- * Finds the items with the given name in the given domains. If there are none, then it finds the
- * items whose names have the same slug.
+ * A historical section link carries a slug. Compare that spelling directly with each
+ * section's slug. Mangling the query would turn unrelated names into plausible aliases.
+ * A literal name may itself coincide with a historical slug, so an unmarked link must
+ * offer both interpretations. Generated canonical links require an exact match.
  * @param {XRef} xref
  * @param {string[]} domains
  * @param {string} name
+ * @param {boolean} canonical
  * @returns {Option[]}
  */
-function lookup(xref, domains, name) {
+function lookup(xref, domains, name, canonical) {
     /** @type {Option[]} */
     const options = [];
     for (const domain of domains) {
         const items = xref[domain]?.contents;
-        if (items && Object.hasOwn(items, name)) {
+        if (!items) continue;
+        if (Object.hasOwn(items, name)) {
             for (const item of items[name] ?? []) {
-                options.push({ ...item, domain });
+                options.push({ ...item, domain, name });
             }
         }
-    }
-    if (options.length > 0) return options;
-
-    // Permalinks from before a bug fix that separated sections' HTML IDs from their canonical names
-    // in the section domain were mangled as slugs. The slug comparison recovers them. This
-    // workaround was introduced in August 2026 and should be removed when it seems unlikely for old
-    // permalinks to be a significant problem.
-    const nameSlug = sluggify(name);
-    for (const domain of domains) {
-        const items = xref[domain]?.contents ?? {};
-        for (const [key, keyItems] of Object.entries(items)) {
-            if (sluggify(key) === nameSlug) {
-                for (const item of keyItems) {
-                    options.push({ ...item, domain });
+        if (canonical || domain !== "Verso.Genre.Manual.section" || !/^[a-zA-Z0-9_-]+$/.test(name)) {
+            continue;
+        }
+        for (const [key, entries] of Object.entries(items)) {
+            if (key !== name && sluggify(key) === name) {
+                for (const item of entries) {
+                    options.push({ ...item, domain, name: key });
                 }
             }
         }
@@ -228,7 +225,7 @@ async function main() {
               ]
             : [];
 
-    const options = lookup(xref, domains, name);
+    const options = lookup(xref, domains, name, params.get("canonical") === "1");
     const [only] = options;
 
     if (only && options.length === 1) {
@@ -252,7 +249,22 @@ async function main() {
             el(
                 "ul",
                 ...options.map((option) => {
-                    const link = el("a", "From ", ...describeDomain(xref, option.domain));
+                    const data = option.data;
+                    const title =
+                        data && typeof data === "object" && "title" in data &&
+                        typeof data.title === "string" && data.title !== option.name
+                            ? data.title + " — "
+                            : "";
+                    const link = el(
+                        "a",
+                        title,
+                        el("code", option.name),
+                        " in ",
+                        ...describeDomain(xref, option.domain),
+                        " (",
+                        el("code", option.address + "#" + option.id),
+                        ")",
+                    );
                     link.href = optionUrl(option).href;
                     return el("li", el("p", link));
                 }),

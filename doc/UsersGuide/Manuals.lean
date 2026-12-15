@@ -75,6 +75,17 @@ Tags should be specified for all sections that the author considers to have a st
 :::
 
 :::paragraph
+Copy the permalink from a heading to link to that section.
+It includes the exact tag and `canonical=1`.
+For example, `α` and `β` are distinct tags.
+Both have the same short form (slug), `___`.
+A link with `name=___` alone shows the choices if both sections exist.
+If only one section matches, the link opens that section.
+If the tag itself is `___`, use `name=___&canonical=1` to select it.
+Keep the spelling of each tag, including accents.
+:::
+
+:::paragraph
 To refer to a tag, use the {name}`ref` role.
 It takes the following parameters:
  * A mandatory _canonical name_, which is the tag assigned to some content.

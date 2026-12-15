@@ -1558,10 +1558,12 @@ def permalink (id : InternalId) (st : TraverseState) (inline : Bool := true) : H
     let (domain, canonicalName) := candidates[0]
     let classes := "permalink-widget " ++ if inline then "inline" else "block"
     -- The names may contain characters with meaning in URLs, such as spaces or ampersands.
+    -- A canonical name can also be the historical slug of another section.
+    let exact := if domain == sectionDomain then "&canonical=1" else ""
     let domain := System.Uri.escapeUri (toString domain)
     let canonicalName := System.Uri.escapeUri canonicalName
     html%{<span class={classes}>
-        <a href={s!"/find/?domain={domain}&name={canonicalName}"} title="Permalink">🔗</a>
+        <a href={s!"/find/?domain={domain}&name={canonicalName}{exact}"} title="Permalink">🔗</a>
       </span>
     }
 
