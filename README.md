@@ -40,17 +40,24 @@ search box):
 - The manual genre puts no inline script, inline style or event-handler
   attribute of its own into a page (a site's own `extraCss` and `extraJs`
   stay inline), so a site can be served under a content security policy
-  that forbids `'unsafe-inline'`, and data is kept apart from code. The
-  stylesheets and scripts of the genre's extensions, the scripts that apply
-  a reader's saved width and theme before the first paint, and the find
-  page's script are files of the site, copied from `static-web/` (the
-  docstring stylesheet, whose rules are generated, is written from Lean).
-  Tippy, which shows the hovers, is loaded in its build that adds no style
-  element to the page, with its stylesheet as a file. The contents'
-  backdrop gets its click handler from `toc-resize.js`. The one inline
-  script left, which adds a missing trailing slash to a page's
-  address and cannot work as a file, is turned off by the HTML option
-  `trailingSlashRedirect := false`.
+  without `'unsafe-inline'` for scripts and style elements, and data is kept
+  apart from code. Style attributes remain: the Row and Diagram blocks write
+  `style=` attributes, so such a policy needs `style-src-attr
+  'unsafe-inline'` on pages that use them. The stylesheets and scripts of
+  the genre's extensions, the scripts that apply a reader's saved width and
+  theme before the first paint, and the find page's script are files of the
+  site, copied from `static-web/` (the docstring stylesheet, whose rules are
+  generated, is written from Lean). The genre's own files in the Verso data
+  directory have names that start with `verso-`; two different files
+  registered under one name there are refused with an error, and a file
+  registered twice is written and loaded once. Pages link the extensions'
+  stylesheets sorted by file name, so a sheet whose rules must win over
+  another's does so by specificity. Tippy, which shows the hovers, is loaded
+  in its build that adds no style element to the page, with its stylesheet
+  as a file. The contents' backdrop gets its click handler from
+  `toc-resize.js`. The one inline script left, which adds a missing trailing
+  slash to a page's address and cannot work as a file, is turned off by the
+  HTML option `trailingSlashRedirect := false`.
 - The search index (`searchIndex.json` and its buckets), the cross-references
   of the find page (`xref.json`) and the search box's configuration
   (`search-config.json`) are JSON files that fixed scripts read, not scripts
@@ -58,7 +65,9 @@ search box):
   results as data (`Verso.Search.Searchables`); one given as JavaScript code
   is still written into a generated module. Like the search box and the
   hovers, the find page therefore works on a site served over HTTP, not on
-  one opened from disk.
+  one opened from disk; from disk, the highlighting of the search terms
+  that a page's address names (`?terms=`) is lost too, since it needs the
+  index.
 
 The changes are written to be offered upstream: each one is a small, separate
 commit in upstream's style, and most of them come with tests in upstream's
