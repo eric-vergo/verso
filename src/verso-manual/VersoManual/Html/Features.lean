@@ -6,6 +6,7 @@ Author: David Thrane Christiansen
 module
 public import Lean.Data.Json
 import Std.Data.HashSet
+import Std.Data.HashMap
 import Verso.BEq
 public import VersoManual.Html.DataFile
 public import VersoManual.Html.JsFile
@@ -349,16 +350,70 @@ public def HtmlAssets.files (assets : HtmlAssets) : Array (String × (String ⊕
   return out
 
 /--
-Emits the extra CSS, JS, and data files to the specified destination directory, ensuring that it exists.
+The names under which {name}`assets` registers two different files in the Verso data directory,
+sorted. A site holds one file under a name, so writing the files refuses such assets.
+The same file registered twice is no clash.
+-/
+public def HtmlAssets.fileNameClashes (assets : HtmlAssets) : Array String := Id.run do
+  let bytes : (String ⊕ ByteArray) → ByteArray
+    | .inl s => s.toUTF8
+    | .inr b => b
+  let mut seen : HashMap String ByteArray := {}
+  let mut out := #[]
+  for (name, content) in assets.files do
+    let b := bytes content
+    match seen[name]? with
+    | none => seen := seen.insert name b
+    | some b' => if b' != b && !out.contains name then out := out.push name
+  return out.qsort (· < ·)
+
+/--
+Throws an error if {name}`assets` registers two different files under one name
+({name}`HtmlAssets.fileNameClashes`).
+-/
+public def HtmlAssets.checkFileNames (assets : HtmlAssets) : IO Unit := do
+  let clashes := assets.fileNameClashes
+  unless clashes.isEmpty do
+    throw <| IO.userError <|
+      "Two different files are registered under the same name in the Verso data directory: " ++
+      ", ".intercalate clashes.toList ++ ". Give one of the two files another name."
+
+/--
+Emits the extra CSS, JS, and data files to the specified destination directory, ensuring that it
+exists. A file registered more than once is written once; two different files under one name are
+refused ({name}`HtmlAssets.checkFileNames`).
 -/
 public def HtmlAssets.writeFiles (assets : HtmlAssets) (destination : System.FilePath) : IO Unit := do
+  assets.checkFileNames
+  let mut written : HashSet String := {}
   for (name, content) in assets.files do
+    if written.contains name then continue
+    written := written.insert name
     let path := destination / name
     path.parent.forM IO.FS.createDirAll
     match content with
     | .inl string => IO.FS.writeFile path string
     | .inr bytes => IO.FS.writeBinFile path bytes
   assets.features.emitFiles destination
+
+/--
+The names of the extensions' style sheets, in the order in which pages link them: sorted by name,
+each name once. The order thus does not depend on how or when the sheets were registered; a sheet
+whose rules must win over those of another sheet does so by the specificity of its selectors.
+-/
+public def HtmlAssets.styleSheetNames (assets : HtmlAssets) : Array String :=
+  let names := (assets.extraCssFiles.toArray.map (·.filename)).qsort (· < ·)
+  names.foldl (init := #[]) fun acc n => if acc.back? == some n then acc else acc.push n
+
+/--
+The extensions' scripts, sorted by name, each name once: the same script registered twice, also
+with different loading options, is loaded once, with the options that sort first.
+-/
+public def HtmlAssets.scriptFiles (assets : HtmlAssets) : Array StaticJsFile :=
+  let files := (assets.extraJsFiles.toArray.map (·.toStaticJsFile)).qsort fun a b =>
+    a.filename < b.filename || (a.filename == b.filename && compare a b == .lt)
+  files.foldl (init := #[]) fun acc f =>
+    if acc.back?.map (·.filename) == some f.filename then acc else acc.push f
 
 open Verso.BEq in
 public instance : BEq HtmlAssets where

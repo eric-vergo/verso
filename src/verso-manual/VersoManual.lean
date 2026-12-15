@@ -523,8 +523,7 @@ def page (toc : List Html.Toc)
     title := htmlBookTitle, path := #[], id := "" , sectionNum := some #[], children := toc
   }
   let extraJsFiles :=
-    sortJs <|
-      state.extraJsFiles.toArray.map (false, ·.toStaticJsFile)
+    sortJs <| state.scriptFiles.map (false, ·)
   let extraJsFiles := extraJsFiles.map fun
     | (true, f) => (f.filename, f.defer)
     | (false, f) => ("/-verso-data/" ++ f.filename, f.defer)
@@ -532,7 +531,7 @@ def page (toc : List Html.Toc)
     state.features.toArray.flatMap fun f =>
       f.jsFilePaths.map fun (name, defer) => ("/-verso-data/" ++ name, defer)
   let cssFiles :=
-    state.extraCssFiles.toArray.map (·.filename) ++
+    state.styleSheetNames ++
     state.features.toArray.flatMap (fun f => f.cssFilePaths)
   Html.page toc path textTitle htmlBookTitle contents
     -- The extraCss, extraJs, extraCssFiles, and extraJsFiles in the config are absent here
@@ -808,6 +807,7 @@ where
       copyRecursively src (dir.join dest)
     for (src, dest) in config.extraFilesHtml do
       copyRecursively src (dir.join dest)
+    state.checkFileNames
     for f in state.extraJsFiles do
       ensureDir (dir.join "-verso-data")
       (dir / "-verso-data" / f.filename).parent |>.forM fun d => ensureDir d

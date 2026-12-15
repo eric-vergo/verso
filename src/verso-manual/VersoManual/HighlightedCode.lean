@@ -40,6 +40,7 @@ Tippy, in the build that does not add its stylesheet to the page as a `style` el
 -/
 public def tippyJs : JsFile where
   filename := "tippy.umd.min.js"
+  after := #["popper.min.js"]
   contents := tippy.headless
   sourceMap? := some {
     filename := "tippy.umd.min.js.map"
@@ -57,12 +58,12 @@ public def tippyCss : CssFile where
 
 /-- The stylesheet of highlighted Lean code. -/
 public def highlightedCodeCss : CssFile where
-  filename := "highlighted-code.css"
+  filename := "verso-highlighted-code.css"
   contents := ⟨highlightingStyle⟩
 
 /-- The script that shows the hovers of highlighted Lean code. -/
 public def highlightedCodeJs : JsFile where
-  filename := "highlighted-code.js"
+  filename := "verso-highlighted-code.js"
   contents := ⟨highlightedCode.js⟩
   sourceMap? := none
 

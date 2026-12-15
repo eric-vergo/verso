@@ -579,7 +579,7 @@ for each of the first fifty ancestors, so it is written from {name}`docstringSty
 copied from a file of the package.
 -/
 def docstringCss : CssFile where
-  filename := "docstring.css"
+  filename := "verso-docstring.css"
   contents := ⟨docstringStyle⟩
 
 @[block_extension Block.docstringSection]
