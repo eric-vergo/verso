@@ -10,7 +10,7 @@ table.tabular.center-align {
   margin: auto;
 }
 table.tabular.right-align {
-  margin-left auto;
+  margin-left: auto;
   margin-right: 0;
 }
 table.tabular td, table.tabular th {
