@@ -143,3 +143,49 @@ def check_header_keyboard(page: Page):
         return field.top >= header.top && field.bottom <= header.bottom &&
             el.scrollLeft > 0 && caret.left >= field.left && caret.right <= field.right;
     }""")
+
+
+def test_heading_permalink(browser, server: str):
+    for scripts in [False, True]:
+        page = browser.new_page(java_script_enabled=scripts, viewport={"width": 360, "height": 844})
+        try:
+            page.goto(f"{server}/Output-Formats/")
+            heading = page.locator("h1#outputs")
+            link = heading.get_by_role("link", name="🔗", exact=True)
+            assert link.get_attribute("title") == "Permalink"
+            page.evaluate("document.fonts.ready")
+            for title in [None, "Documentation" * 8]:
+                if title:
+                    heading.evaluate("(h, text) => h.firstChild.data = text", title)
+                for width in [360, 320, 350, 359, 361, 364, 375, 699, 700, 701, 1280]:
+                    page.set_viewport_size({"width": width, "height": 844})
+                    # Check the full mobile page and the heading at every width.
+                    assert link.evaluate("""a => {
+                        const h = a.closest('h1');
+                        const text = h.firstChild;
+                        const last = document.createRange();
+                        last.setStart(text, text.length - 1);
+                        last.setEnd(text, text.length);
+                        const word = last.getBoundingClientRect();
+                        const icon = a.getBoundingClientRect();
+                        const bounds = h.getBoundingClientRect();
+                        return icon.left >= word.right - 1 && icon.right <= bounds.right + 1 &&
+                            icon.top < word.bottom && icon.bottom > word.top &&
+                            (innerWidth > 700 || document.documentElement.scrollWidth <= innerWidth);
+                    }"""), (scripts, width, title)
+                page.set_viewport_size({"width": 360, "height": 844})
+                page.mouse.move(1, 1)
+                before = heading.bounding_box()
+                page.locator("main .prev-next-buttons").first.locator("a").last.focus()
+                # WebKit uses Option-Tab to include native links on macOS.
+                tab = "Alt+Tab" if page.context.browser.browser_type.name == "webkit" else "Tab"
+                page.keyboard.press(tab)
+                assert link.evaluate("a => a === document.activeElement")
+                assert link.evaluate("a => getComputedStyle(a.parentElement).opacity === '1'")
+                assert heading.bounding_box() == before
+                page.keyboard.press(tab)
+                link.hover()
+                assert link.evaluate("a => getComputedStyle(a.parentElement).opacity === '1'")
+                assert link.evaluate("a => a.matches(':hover')")
+        finally:
+            page.close()
