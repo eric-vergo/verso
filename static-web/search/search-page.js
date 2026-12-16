@@ -9,60 +9,26 @@
 
 import { domainMappers, searchPriorities } from "./domain-mappers.js";
 import {
-    buildSearchableMap,
+    mountSearch,
     computeCandidates,
     renderCandidateLi,
     getDocContentsFor,
-    loadSearchIndex,
 } from "./search-box.js";
 
 const fuzzysort = /** @type {{fuzzysort: Fuzzysort.Fuzzysort}} */ (/** @type {unknown} */ (window))
     .fuzzysort;
 
 /**
- * Lazy search state shared across renders. `xref.json` is fetched once, then reused for
- * every keystroke. Cached as a promise rather than a resolved value so a second call
- * arriving before the first `fetch` resolves joins the same in-flight request instead
- * of issuing a duplicate.
- * @type {null | Promise<{
+ * Search data shared across renders.
+ * @type {null | {
  *   preparedData: Fuzzysort.Prepared[],
- *   mappedData: any,
- *   searchPriorities: any,
+ *   mappedData: Record<string, import("./search-box.js").Searchable[]>,
+ *   searchPriorities: import("./search-box.js").SearchPriorities,
  *   docPriorities: Record<string, number>,
- *   searchIndex: any,
- * }>}
+ *   searchIndex: import("./search-box.js").TextSearchIndex,
+ * }}
  */
-let statePromise = null;
-
-/**
- * True once `statePromise` has resolved. Used to suppress the "Searching…" placeholder
- * on post-load renders: once the index is in memory, each keystroke resolves on the next
- * microtask and flashing "Searching…" every time produces visible flicker.
- */
-let stateReady = false;
-
-const ensureState = () =>
-    (statePromise ??= (async () => {
-        const [json, docPriorities] = await Promise.all([
-            fetch("xref.json").then((r) => r.json()),
-            loadSearchIndex(),
-        ]);
-        const mappedData = buildSearchableMap(json, domainMappers);
-        const preparedData = Object.keys(mappedData).map((name) => fuzzysort.prepare(name));
-        const state = {
-            preparedData,
-            mappedData,
-            searchPriorities: {
-                semantic: searchPriorities?.semantic ?? 50,
-                fullText: searchPriorities?.fullText ?? 50,
-                domains: searchPriorities?.domains ?? {},
-            },
-            docPriorities,
-            searchIndex: (await /** @type {any} */ (window).versoSearchIndex)?.index ?? null,
-        };
-        stateReady = true;
-        return state;
-    })());
+let state = null;
 
 /**
  * Monotonic token: every call to `renderResultsFor` bumps it. The async render loop
@@ -110,7 +76,7 @@ const setCount = (text, muted = false) => {
  * @param {string} query
  */
 const renderResultsFor = async (query) => {
-    if (!countEl || !listEl) return;
+    if (!countEl || !listEl || !state) return;
 
     const myToken = ++renderToken;
 
@@ -120,13 +86,6 @@ const renderResultsFor = async (query) => {
         clearFilterDisabled();
         return;
     }
-
-    // Only show "Searching…" on the cold first render. After the index is in memory,
-    // `ensureState()` resolves on the next microtask and the existing count would flash
-    // to "Searching…" for a single frame on every keystroke.
-    if (!stateReady) setCount("Searching…", true);
-    const state = await ensureState();
-    if (myToken !== renderToken) return;
 
     const allCandidates = computeCandidates(query, state);
     if (myToken !== renderToken) return;
@@ -389,11 +348,33 @@ const clearFilterDisabled = () => {
  */
 let debounceTimer = undefined;
 
-const init = async () => {
+const init = () => {
     const host = /** @type {HTMLElement | null} */ (document.querySelector(".search-page-host"));
     const resultsRoot = document.getElementById("search-page-results");
     if (!host || !resultsRoot) return;
 
+    mountSearch(host, domainMappers, ({ mappedData, searchIndex, docPriorities }) => {
+        state = {
+            preparedData: Object.keys(mappedData).map((name) => fuzzysort.prepare(name)),
+            mappedData,
+            searchIndex,
+            docPriorities,
+            searchPriorities: {
+                semantic: searchPriorities?.semantic ?? 50,
+                fullText: searchPriorities?.fullText ?? 50,
+                domains: searchPriorities?.domains ?? {},
+            },
+        };
+
+        mountPage(host, resultsRoot);
+    });
+};
+
+/**
+ * @param {HTMLElement} host
+ * @param {HTMLElement} resultsRoot
+ */
+const mountPage = (host, resultsRoot) => {
     const initialQuery = new URLSearchParams(window.location.search).get("q")?.trim() ?? "";
     const input = mountInput(host, initialQuery);
 
@@ -425,7 +406,7 @@ const init = async () => {
     listEl.className = "search-page-list verso-search-results";
     resultsRoot.append(listEl);
 
-    await renderResultsFor(initialQuery);
+    renderResultsFor(initialQuery);
 
     input.addEventListener("input", () => {
         const q = input.value.trim();
@@ -445,7 +426,7 @@ const init = async () => {
     // Focus the input only when the page loaded without a query so the user can start
     // typing immediately. For direct links (`?q=foo`), leave focus alone so the user
     // can scroll and read results without fighting the browser for focus.
-    if (!initialQuery) input.focus();
+    if (!initialQuery && document.activeElement === document.body) input.focus();
 };
 
 if (document.readyState === "loading") {

@@ -27,7 +27,12 @@
  * @param {any} item
  * @returns {string}
  */
-const itemAddress = (item) => `${item.address}#${item.id}`;
+const itemAddress = (item) => {
+    if (typeof item.address !== "string" || typeof item.id !== "string") {
+        throw new Error("Missing cross-reference destination");
+    }
+    return `${item.address}#${item.id}`;
+};
 
 /**
  * The entries of a domain's contents: each canonical name with its items.

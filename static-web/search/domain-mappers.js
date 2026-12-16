@@ -50,7 +50,13 @@ const loadConfig = async () => {
                 `Failed to load ${configUrl.href}: ${response.status} ${response.statusText}`,
             );
         }
-        return /** @type {SiteSearchConfig} */ (await response.json());
+        const config = /** @type {SiteSearchConfig} */ (await response.json());
+        for (const domain of Object.values(config.domains)) {
+            if (typeof domain.displayName !== "string" || !domain.searchables?.kind) {
+                throw new Error("Invalid search domain");
+            }
+        }
+        return config;
     } catch (error) {
         console.warn("The search box's configuration is unavailable:", error);
         return emptyConfig;

@@ -307,9 +307,16 @@ const highlightTextResult = (text, query, options = {}) => {
  */
 const dataToSearchableMap = (json, domainMappers) =>
     Object.entries(json)
-        .flatMap(([key, value]) => domainMappers[key]?.dataToSearchables(value))
+        .flatMap(([key, value]) => {
+            try {
+                return domainMappers[key]?.dataToSearchables(value) ?? [];
+            } catch (error) {
+                console.warn(`Cannot search domain ${key}:`, error);
+                return [];
+            }
+        })
         .reduce((acc, cur) => {
-            if (cur == null) {
+            if (!cur || typeof cur.searchKey !== "string" || !cur.searchKey.trim()) {
                 return acc;
             }
 
@@ -1199,6 +1206,8 @@ class SearchBox {
 
         switch (event.key) {
             case "Enter":
+                // Cancel editing before awaiting a full-text destination.
+                event.preventDefault();
                 if (this.listboxHasVisualFocus) {
                     this.setValue(opt(this.currentOption, resultToText) ?? "");
                     if (this.currentOption) {
@@ -1451,7 +1460,8 @@ class SearchBox {
 /**
  * @typedef {{
  *   searchWrapper: HTMLElement;
- *   data: any;
+ *   data?: any;
+ *   mappedData?: Record<string, Searchable[]>;
  *   domainMappers: Record<string, DomainMapper>;
  *   searchPriorities?: SearchPrioritiesInput;
  *   docPriorities?: Record<string, number>;
@@ -1462,6 +1472,7 @@ class SearchBox {
 export const registerSearch = ({
     searchWrapper,
     data,
+    mappedData,
     domainMappers,
     searchPriorities,
     docPriorities,
@@ -1487,7 +1498,7 @@ export const registerSearch = ({
             buttonNode,
             listboxNode,
             domainMappers,
-            dataToSearchableMap(data, domainMappers),
+            mappedData ?? dataToSearchableMap(data, domainMappers),
             priorities,
             docPriorities ?? {},
             searchPagePath ?? null,
@@ -1512,3 +1523,41 @@ export const getDocContentsFor = (ref) => getDocContents(ref);
  * @return {Record<string, Searchable[]>}
  */
 export const buildSearchableMap = (json, domainMappers) => dataToSearchableMap(json, domainMappers);
+
+/**
+ * Load the names and the optional full-text index independently. A site can offer either
+ * search on its own. Do not expose an editable control until its handlers are ready.
+ * @param {Element} host
+ * @param {DomainMappers} domainMappers
+ * @param {(state: {mappedData: Record<string, Searchable[]>, searchIndex: TextSearchIndex,
+ *   docPriorities: Record<string, number>}) => void} mount
+ */
+export const mountSearch = async (host, domainMappers, mount) => {
+    const status = document.createElement("span");
+    status.setAttribute("role", "status");
+    status.textContent = "Loading search…";
+    host.append(status);
+
+    const loadNames = async () => {
+        try {
+            const response = await fetch("xref.json");
+            if (!response.ok) throw new Error(response.statusText);
+            return buildSearchableMap(await response.json(), domainMappers);
+        } catch (error) {
+            console.warn("Name search is unavailable:", error);
+            return {};
+        }
+    };
+
+    try {
+        const [mappedData, docPriorities] = await Promise.all([loadNames(), loadSearchIndex()]);
+        if (searchIndex || Object.keys(mappedData).length > 0) {
+            mount({ mappedData, searchIndex, docPriorities });
+            status.remove();
+            return;
+        }
+    } catch (error) {
+        console.warn("Cannot initialize search:", error);
+    }
+    status.textContent = "Search unavailable. Try reloading.";
+};

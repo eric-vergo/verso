@@ -7,10 +7,7 @@
 // @ts-check
 
 import { domainMappers, searchPagePath, searchPriorities } from "./domain-mappers.js";
-import { loadSearchIndex, registerSearch } from "./search-box.js";
-
-/** Whether the page loads a full-text search index (`search-index.js`); see also below. */
-const hasSearchIndex = "versoSearchIndex" in window;
+import { mountSearch, registerSearch } from "./search-box.js";
 
 // TODO: add the search box to the template
 /**
@@ -19,9 +16,10 @@ const hasSearchIndex = "versoSearchIndex" in window;
  * The `autocorrect` attribute is Safari-only. It is required to prevent autocorrect on iOS.
  * The `verso-search-results` class is shared with the full-page search results view so
  * domain-specific styling (written to `domain-display.css`) applies in both places.
+ * @param {boolean} hasSearchIndex
  * @returns {HTMLDivElement}
  */
-const buildSearchBox = () => {
+const buildSearchBox = (hasSearchIndex) => {
     const input = document.createElement("div");
     input.id = "cb1-input";
     input.className = "cb_edit";
@@ -58,12 +56,6 @@ const buildSearchBox = () => {
     return wrapper;
 };
 
-// Initialize search box
-const data = fetch("xref.json").then((data) => data.json());
-// Leaving the page before `load` aborts the fetch. The rejection is handled here because the
-// handler that reports failures is attached only on `load`.
-data.catch(() => {});
-const docPrioritiesPromise = loadSearchIndex();
 /**
  * Runs `f` once the page has loaded. The configuration that this module imports is fetched, so the
  * page may have finished loading before the module runs.
@@ -82,28 +74,16 @@ whenLoaded(() => {
     if (document.querySelector("[data-search-host]")) return;
     const mount = document.querySelector("header");
     if (!mount) return;
-    mount.append(buildSearchBox());
-    // The placeholder offers full-text search while the page loads the index; if the index cannot
-    // be loaded, only names can be found, and the placeholder says so.
-    /** @type {Promise<unknown> | undefined} */
-    const indexPromise = /** @type {any} */ (window).versoSearchIndex;
-    indexPromise?.then((loaded) => {
-        if (!loaded)
-            document.getElementById("cb1-input")?.setAttribute("placeholder", "Jump to...");
-    });
-    const searchWrapper = document.querySelector(".combobox-list");
-    if (!(searchWrapper instanceof HTMLElement)) return;
-    Promise.all([data, docPrioritiesPromise]).then(([data, docPriorities]) => {
-        // `searchPagePath` is set in `search-config.json` (written by `emitSearchBox`) when the
-        // genre provides a full-page search results view. Absent → Enter-without-selection stays
-        // a no-op.
+    mountSearch(mount, domainMappers, ({ mappedData, searchIndex, docPriorities }) => {
+        const searchWrapper = buildSearchBox(!!searchIndex);
         registerSearch({
             searchWrapper,
-            data,
+            mappedData,
             domainMappers,
             searchPriorities,
             docPriorities,
             searchPagePath,
         });
+        mount.append(searchWrapper);
     });
 });
