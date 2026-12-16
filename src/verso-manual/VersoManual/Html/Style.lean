@@ -1156,3 +1156,30 @@ public def darkThemeStyle : String :=
 The stylesheet of the manual genre (`book.css`), including its dark theme.
 -/
 public def pageStyle : String := basePageStyle ++ darkThemeStyle
+
+private def referenceDarkColors : String := r#"
+    --verso-background-color: #131d2a;
+    --verso-text-color: #f3f6ff;
+    --verso-muted-color: #b8c7db;
+    --verso-link-color: #8dc1ff;
+    --verso-link-visited-color: #d2abff;
+    --verso-surface-color: #1d3046;
+    --verso-border-color: #41556e;
+    --verso-warning-indicator-color: #ffbf54;
+    --verso-code-info-hover-bg-color: #23407a;
+"#
+
+/--
+The optional Reference stylesheet for HTML manuals. Import `VersoManual.Html.Style`
+and add `⟨Verso.Genre.Manual.Html.Css.referenceStyle⟩` to the render configuration's
+`extraCss` set. Keep the standard `pageStyle` and any styles for custom blocks.
+
+Reference uses system fonts, the reader's color theme on screen and light colors in print.
+Simple definition lists show the term beside its definition when space permits. Use a class
+on a list or preformatted block to give it a custom layout.
+-/
+public def referenceStyle : String :=
+  (include_str "../../../../static-web/reference.css") ++
+  "\n@media screen {\n  html:root[data-theme=dark] {" ++ referenceDarkColors ++ "  }\n}\n" ++
+  "@media screen and (prefers-color-scheme: dark) {\n  html:root:not([data-theme=light]) {" ++
+  referenceDarkColors ++ "  }\n}\n"
