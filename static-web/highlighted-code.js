@@ -186,6 +186,7 @@
         return info;
     }
 
+    let keyboardTip = null;
     let resumed = null;
     const defaultTippyProps = {
         /* DEBUG -- remove the space: * /
@@ -207,6 +208,7 @@
         },
         onShow(inst) {
             dismissible.delete(inst);
+            if (keyboardTip) return false;
             const ref = inst.reference;
             if (ref.className == "tactic") {
                 const toggle = ref.querySelector(":scope > input.tactic-toggle");
@@ -357,6 +359,154 @@
         resumed = active._tippy;
         resumed.setProps({ followCursor: false });
         resumed.show();
+    }
+
+    // A block contributes one keyboard stop. Its links retain their native Tab
+    // order. Read the rendered branch on demand, since signatures may have
+    // separate narrow and wide copies and proof states can open and close.
+    const blockSelector = "code.hl.lean.block, pre.hl.lean";
+    const excluded = ".hover-info, .hover-container, .popup, [data-tippy-root]";
+
+    function documented(el) {
+        const id = el.dataset.versoHover;
+        const hasDoc = Object.hasOwn(versoDocData, id) && versoDocData[id];
+        return showsContent(el) && (hasDoc || el.matches(".has-info, .tactic"));
+    }
+
+    function available(el) {
+        return documented(el) && !el.closest("[inert], [aria-hidden=true]") &&
+            el.getClientRects().length && getComputedStyle(el).visibility === "visible";
+    }
+
+    function browse(block, candidates) {
+        let index = 0;
+        let term;
+        let tip;
+        const session = new AbortController();
+        const options = { signal: session.signal };
+        const previousDescription = block.getAttribute("aria-describedby");
+
+        function close() {
+            term?.classList.remove("verso-doc-current");
+            if (previousDescription === null) block.removeAttribute("aria-describedby");
+            else block.setAttribute("aria-describedby", previousDescription);
+            tip?.destroy();
+            tip = null;
+            keyboardTip = null;
+        }
+        function leave(event) {
+            if (event.relatedTarget === block || tip?.popper.contains(event.relatedTarget)) return;
+            close();
+            session.abort();
+        }
+
+        function show(step) {
+            const terms = candidates.filter(available);
+            const position = terms.indexOf(term);
+            if (position >= 0) index = position;
+            if (!terms.length) return close();
+            term?.classList.remove("verso-doc-current");
+            index = (Math.min(index, terms.length - 1) + step + terms.length) % terms.length;
+            term = terms[index];
+            term.classList.add("verso-doc-current");
+            term.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+            const content = document.createElement("div");
+            const hint = document.createElement("div");
+            hint.className = "verso-doc-hint";
+            const body = term._tippy.props.content.cloneNode(true);
+            const links = body.querySelectorAll("a[href]");
+            links.forEach(a => a.tabIndex = -1);
+            hint.textContent = `Lean docs ${index + 1} of ${terms.length} · ← → browse · Esc dismiss` +
+                (links.length ? " · Enter for links" : "");
+            content.append(hint, body);
+            if (!tip) {
+                for (const inst of dismissible) {
+                    inst.clearDelayTimeouts();
+                    inst.hide();
+                }
+                tip = tippy(block, {
+                    trigger: "manual",
+                    interactive: true,
+                    duration: 0,
+                    theme: "lean",
+                    role: "group",
+                    hideOnClick: false,
+                    appendTo: block.closest("dialog") || document.body,
+                    aria: { expanded: false, content: null },
+                    getReferenceClientRect: () => term.getBoundingClientRect(),
+                    content,
+                });
+                keyboardTip = tip;
+                tip.popper.addEventListener("focusout", leave);
+                tip.popper.addEventListener("keydown", handleKey);
+                tip.popper.setAttribute("aria-live", "polite");
+                tip.popper.setAttribute("aria-atomic", "true");
+                block.setAttribute("aria-describedby",
+                    [previousDescription, tip.popper.id].filter(Boolean).join(" "));
+                tip.show();
+            } else {
+                tip.setContent(content);
+            }
+        }
+
+        function handleKey(event) {
+            if (event.isComposing || event.ctrlKey || event.metaKey) return;
+            // The tooltip can be at the end of the document. At its boundary,
+            // resume native tab navigation at the source block.
+            if (event.key === "Tab" && event.target !== block && tip) {
+                const links = tip.popper.querySelectorAll("a[href]");
+                if (event.target === links[event.shiftKey ? 0 : links.length - 1]) {
+                    block.focus({ preventScroll: true });
+                    close();
+                    if (event.shiftKey) event.preventDefault();
+                }
+                return;
+            }
+            if (event.altKey || event.shiftKey) return;
+            if (event.key === "Escape" && tip) {
+                if (event.target !== block) block.focus({ preventScroll: true });
+                close();
+            } else if (event.target !== block || !window.getSelection().isCollapsed) {
+                return;
+            } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                show(event.key === "ArrowLeft" ? -1 : 1);
+            } else if (event.key === "Enter" && tip) {
+                const links = tip.popper.querySelectorAll("a[href]");
+                if (!links.length) return;
+                links.forEach(a => a.removeAttribute("tabindex"));
+                links[0].focus();
+            } else {
+                return;
+            }
+            event.preventDefault();
+        }
+
+        block.addEventListener("blur", leave, options);
+        block.addEventListener("keydown", handleKey, options);
+        window.addEventListener("resize", () => {
+            if (tip && document.activeElement === block) show(0);
+        }, options);
+        if (block.matches(":focus-visible")) show(0);
+    }
+
+    // Finish layout reads before changing the page's tab order.
+    const blocks = [];
+    for (const block of document.querySelectorAll(blockSelector)) {
+        if (block.closest(excluded + ", a, [contenteditable]") || block.hasAttribute("tabindex"))
+            continue;
+        const candidates = Array.from(block.querySelectorAll(tokenSelector)).filter(el =>
+            !el.closest(excluded) && el.closest(blockSelector) === block);
+        if (!candidates.some(documented)) continue;
+        if (block.getClientRects().length && !candidates.some(available)) continue;
+        blocks.push({ block, candidates });
+    }
+    for (const { block, candidates } of blocks) {
+        block.classList.add("verso-doc-block");
+        block.tabIndex = 0;
+        block.addEventListener("focus", () => {
+            if (!keyboardTip) browse(block, candidates);
+        });
     }
 
     // Create/destroy token tippys when tactic checkbox toggles
