@@ -904,6 +904,16 @@ main .section-toc a:hover {
     text-decoration: underline;
 }
 
+/* Long identifiers and URLs may have no natural breaks. Include emergency
+   breaks in the minimum widths of navigation buttons and table columns. */
+main .section-toc a,
+main .license-info a,
+.prev-next-buttons .local-button .where,
+main table.tabular,
+main table.tabular .hl.lean.inline {
+    overflow-wrap: anywhere;
+}
+
 /******** Manual-specific changes to highlighted Lean code ********/
 
 /* Don't scroll horizontally due to long identifiers (e.g. option names) */
