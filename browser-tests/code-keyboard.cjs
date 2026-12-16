@@ -19,6 +19,7 @@ const assets = [
 ];
 const token = (name, id) =>
     `<span class="token const" data-verso-hover="${id}">${name}</span>`;
+const inline = (name, id) => `<code class="hl lean inline">${token(name, id)}</code>`;
 const html = `<!doctype html><meta charset="utf-8">
 ${assets.map(a => a.endsWith(".css")
     ? `<link rel="stylesheet" href="${a}">` : `<script src="${a}"></script>`).join("\n")}
@@ -36,7 +37,20 @@ code.block { white-space: pre; width: 220px; overflow: auto }
 <pre id="sig" class="hl lean signature block"><span class="wide">${token("wide",0)}</span><span class="narrow">${token("narrow",0)}</span> ${token("last",1)}</pre>
 <pre id="field" class="hl lean name-and-type">${token("field",1)}</pre>
 <pre id="mixed" class="hl lean lean-output"><span class="has-info information" data-verso-hover="0"><span class="hover-container" hidden><span class="hover-info messages">Message ${token("copy",1)}</span></span>#eval</span></pre>
+<p id="prose">Compare <strong>${inline("alpha",0)}</strong> and ${inline("unknown",99)}
+<span aria-hidden="true">${inline("alternate",0)}</span>
+<a id="reference" href="#end">${inline("beta",1)}</a>.</p>
+<p>Undocumented ${inline("unknown",99)}</p>
+<p><span style="display:none">${inline("hidden",0)}</span></p>
+<p aria-hidden="true">${inline("alternate",0)}</p>
+<p class="hover-info">${inline("copy",0)}</p>
+<p tabindex="-1">${inline("managed",0)}</p>
+<p hidden>${inline("hidden",0)}</p>
+<p><span contenteditable="true" tabindex="-1">${inline("editor",0)}</span></p>
+<p aria-readonly="true">${inline("readonly",0)}</p>
+<p><span tabindex="-1">${inline("managed",0)}</span></p>
 <button id="end">End</button>
+<p id="responsive"><span class="narrow">${inline("compact",0)}</span></p>
 <dialog><pre id="modal" class="hl lean">${token("modal",1)}</pre></dialog>`;
 const docs = ["alpha : Nat", 'beta : Bool <a href="#more">More</a>'];
 
@@ -61,6 +75,8 @@ async function check(browser, mode) {
         const focus = () => page.evaluate(() => document.activeElement.id);
         const source = () => page.locator("#sample").innerText();
         const text = await source();
+        const prose = page.locator("#prose");
+        const original = await prose.textContent();
         // Select a real token without using the clipboard or changing browser permissions.
         const selectToken = async () => {
             await page.locator("#sample").evaluate(block => block.scrollLeft = 0);
@@ -82,10 +98,13 @@ async function check(browser, mode) {
                 assert.equal(await focus(), "mixed");
                 await press("Tab");
             }
+            assert.equal(await focus(), "reference");
+            await press("Tab");
             assert.equal(await focus(), "end");
-            return [text, await selectToken()];
+            return [text, await selectToken(), original];
         }
         assert.equal(await focus(), "sample");
+        assert.equal(await page.locator("#responsive").getAttribute("tabindex"), null);
         const tip = page.locator('.tippy-box[data-state="visible"]');
         const current = page.locator(".verso-doc-current");
         const checkTerm = async (name, detail) => {
@@ -147,9 +166,45 @@ async function check(browser, mode) {
         assert.ok((await tip.innerText()).includes("alpha : Nat"));
         assert.ok((await tip.innerText()).includes("1 of 1"));
         await press("Tab");
+        assert.equal(await focus(), "prose");
+        assert.equal(await page.locator("p[tabindex='0']").count(), 2);
+        assert.equal(await page.locator("code.inline[tabindex]").count(), 0);
+        await checkTerm("alpha", "alpha : Nat");
+        assert.ok((await tip.innerText()).includes("1 of 2"));
+        await prose.evaluate(p => getSelection().selectAllChildren(p.querySelector("strong")));
+        await press("ArrowRight");
+        await checkTerm("alpha", "alpha : Nat");
+        await page.evaluate(() => getSelection().removeAllRanges());
+        await press("ArrowLeft");
+        await checkTerm("beta", "beta : Bool");
+        await press("Enter");
+        assert.equal(await page.evaluate(() => document.activeElement.getAttribute("href")), "#more");
+        await press("Escape");
+        assert.equal(await focus(), "prose");
+        // The stationary pointer may be over the field behind the closed tooltip.
+        await page.waitForTimeout(300);
+        assert.equal(await tip.count(), 0);
+        await press("ArrowRight");
+        await checkTerm("alpha", "alpha : Nat");
+        await press("Tab");
+        assert.equal(await focus(), "reference");
+        assert.equal(await tip.count(), 0);
+        assert.equal(await page.locator("#reference").getAttribute("href"), "#end");
+        assert.equal(await prose.textContent(), original);
+        await press("Tab");
         assert.equal(await focus(), "end");
         assert.equal(page.url(), root);
         assert.equal(await current.count(), 0);
+        await press("Tab");
+        assert.equal(await focus(), "responsive");
+        await checkTerm("compact", "alpha : Nat");
+        await press("Escape");
+        await page.mouse.move(5, 5);
+        await page.hover("#field .token");
+        await tip.waitFor({ timeout: 2000 });
+        assert.ok((await tip.innerText()).includes("beta : Bool"));
+        await press("Escape");
+        await page.mouse.move(5, 5);
         assert.equal(await page.locator("#native").getAttribute("href"), "#end");
         assert.equal(await page.locator(".token[tabindex]").count(), 0);
         const selected = await selectToken();
@@ -165,7 +220,7 @@ async function check(browser, mode) {
         assert.equal(await focus(), "modal");
         assert.equal(await page.locator("dialog[open]").count(), 1);
         assert.equal(await current.count(), 0);
-        return [text, selected];
+        return [text, selected, original];
     } finally {
         await page.close();
         assert.deepEqual(errors, []);
