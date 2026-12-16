@@ -145,7 +145,29 @@ def check_header_keyboard(page: Page):
     }""")
 
 
-def test_heading_permalink(browser, server: str):
+def check_inline_wrapping(page: Page):
+    name = "Highlighted.WebAssets.tippy.border.css"
+    label = page.locator("p code.hl.lean.inline").filter(has_text=name)
+    for width in [700, 701, 710, 720, 721, 740, 760, 800, 850, 900]:
+        page.set_viewport_size({"width": width, "height": 844})
+        assert label.inner_text() == name
+        assert label.evaluate("""code => {
+            const p = code.closest("p").getBoundingClientRect();
+            return [...code.getClientRects()].every(r =>
+                r.left >= p.left - 1 && r.right <= p.right + 1);
+        }"""), width
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        if width == 701:
+            # Long signatures keep their own horizontal scroll area.
+            assert page.locator("pre.name-and-type").evaluate_all("""blocks => blocks.some(b => {
+                b.scrollLeft = 20;
+                const moved = b.scrollLeft > 0;
+                b.scrollLeft = 0;
+                return moved && ["auto", "scroll"].includes(getComputedStyle(b).overflowX);
+            })""")
+
+
+def test_output_formats_wrapping(browser, server: str):
     for scripts in [False, True]:
         page = browser.new_page(java_script_enabled=scripts, viewport={"width": 360, "height": 844})
         try:
@@ -154,12 +176,12 @@ def test_heading_permalink(browser, server: str):
             link = heading.get_by_role("link", name="🔗", exact=True)
             assert link.get_attribute("title") == "Permalink"
             page.evaluate("document.fonts.ready")
+            check_inline_wrapping(page)
             for title in [None, "Documentation" * 8]:
                 if title:
                     heading.evaluate("(h, text) => h.firstChild.data = text", title)
                 for width in [360, 320, 350, 359, 361, 364, 375, 699, 700, 701, 1280]:
                     page.set_viewport_size({"width": width, "height": 844})
-                    # Check the full mobile page and the heading at every width.
                     assert link.evaluate("""a => {
                         const h = a.closest('h1');
                         const text = h.firstChild;
@@ -171,7 +193,7 @@ def test_heading_permalink(browser, server: str):
                         const bounds = h.getBoundingClientRect();
                         return icon.left >= word.right - 1 && icon.right <= bounds.right + 1 &&
                             icon.top < word.bottom && icon.bottom > word.top &&
-                            (innerWidth > 700 || document.documentElement.scrollWidth <= innerWidth);
+                            document.documentElement.scrollWidth <= innerWidth;
                     }"""), (scripts, width, title)
                 page.set_viewport_size({"width": 360, "height": 844})
                 page.mouse.move(1, 1)

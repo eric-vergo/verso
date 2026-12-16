@@ -946,8 +946,9 @@ main .license-info a,
 
 /******** Manual-specific changes to highlighted Lean code ********/
 
-/* Don't scroll horizontally due to long identifiers (e.g. option names) */
-@media screen and (max-width: 700px) {
+/* A narrow column can occur at any viewport width, for example beside
+   the table of contents. Break long inline identifiers only when necessary. */
+@media screen {
     .hl.lean.inline {
         overflow-wrap: break-word;
     }
