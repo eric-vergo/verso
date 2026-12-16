@@ -951,7 +951,7 @@ main .license-info p,
    the table of contents. Break long inline identifiers only when necessary. */
 @media screen {
     .hl.lean.inline,
-    main p code:not(.block) {
+    :where(main p code:not(.block)) {
         overflow-wrap: break-word;
     }
 }
