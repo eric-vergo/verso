@@ -8,6 +8,8 @@ import VersoManual.Html.Style
 open Verso.Genre Manual
 open Verso.Genre.Manual.InlineLean
 
+-- The 99-column example tests line wrapping in print.
+set_option verso.code.warnLineLength 100 in
 #docs (Manual) referenceBook "Reference" :=
 :::::::
 Read the {ref "instructions"}[instructions].

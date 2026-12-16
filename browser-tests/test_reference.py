@@ -21,7 +21,7 @@ def manual_url(tmp_path_factory):
     source = Path(__file__).with_name("Reference.lean")
     subprocess.run(
         [
-            "lake", "env", "lean", "--run", str(source), "--output", str(tmp_path),
+            "lake", "run", "versoMain", str(source), "--output", str(tmp_path),
             "--with-html-single", "--without-html-multi", "--without-tex",
         ],
         cwd=source.parent.parent,
