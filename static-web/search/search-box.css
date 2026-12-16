@@ -16,7 +16,7 @@
 
 @media screen and (width <= 700px) {
     :root {
-        --search-bar-width: 12rem;
+        --search-bar-width: min(12rem, 40vw);
     }
 }
 
@@ -255,4 +255,22 @@
     justify-content: center;
     align-items: center;
     background-color: var(--verso-background-color, white);
+}
+
+@media screen and (width <= 700px) {
+    /* Reserve space beside the title in the header's flex layout. */
+    #search-wrapper {
+        position: relative;
+    }
+
+    #search-wrapper .combobox .cb_edit {
+        white-space: nowrap;
+        overflow-x: auto;
+    }
+
+    /* Keep the results readable even when the input is compact. */
+    #search-wrapper ul[role="listbox"] {
+        right: 0;
+        width: min(24rem, 100vw - 1rem);
+    }
 }

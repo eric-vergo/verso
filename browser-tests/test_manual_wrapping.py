@@ -31,13 +31,6 @@ def test_manual_wrapping(page: Page, server: str, reference: bool):
               <span class="where">{name}</span><span class="arrow">→</span>
             </a>
           </nav>
-          <table class="tabular">
-            <thead><tr><th>Constant</th><th>Type</th></tr></thead>
-            <tbody><tr><td><p><code class="hl lean inline">{name}</code></p></td>
-              <td><p>String</p></td></tr>
-              <tr><td><p class="plain">{name}</p></td><td><p>String</p></td></tr>
-            </tbody>
-          </table>
         </section>
         """,
     )
@@ -45,7 +38,7 @@ def test_manual_wrapping(page: Page, server: str, reference: bool):
         page.set_viewport_size({"width": width, "height": 820})
         page.emulate_media(color_scheme=scheme)
         page.evaluate("document.fonts.ready")
-        for selector in [".section-toc a", ".license-info a", ".where", "code", ".plain"]:
+        for selector in [".section-toc a", ".license-info a", ".where"]:
             label = column.locator(selector)
             expect(label).to_be_visible()
             expect(label).to_have_text(url if selector == ".license-info a" else name)
@@ -68,5 +61,54 @@ def test_manual_wrapping(page: Page, server: str, reference: bool):
             column.locator(".section-toc a").click()
             expect(column.locator(".license-info:target")).to_be_visible()
 
-    expect(column.get_by_role("table")).to_be_visible()
     expect(column.locator(".license-info a")).to_have_attribute("href", url)
+
+
+@pytest.mark.parametrize("reference", [False, True])
+def test_mobile_header(page: Page, server: str, reference: bool):
+    page.set_viewport_size({"width": 320, "height": 820})
+    page.goto(f"{server}/")
+    if reference:
+        page.add_style_tag(path=Path(__file__).parents[1] / "static-web" / "reference.css")
+
+    link = page.locator("header .header-title")
+    heading = link.locator("h1")
+    search = page.get_by_role("searchbox", name="Search").first
+    expect(search).to_be_visible()
+    heading.evaluate("el => el.textContent = 'Manuals'")
+    page.evaluate("document.fonts.ready")
+    assert link.evaluate("""link => {
+        const title = document.createRange();
+        title.selectNodeContents(link.querySelector('h1'));
+        const text = title.getBoundingClientRect();
+        const burger = document.querySelector('#toggle-toc-click').getBoundingClientRect();
+        const search = document.querySelector('#search-wrapper').getBoundingClientRect();
+        return burger.right <= text.left && text.right <= search.left &&
+            link.scrollWidth <= link.clientWidth;
+    }""")
+
+    menu = page.locator("#toggle-toc-click")
+    menu.click()
+    expect(page.locator("#toggle-toc")).to_be_checked()
+    menu.click()
+    expect(page.locator("#toggle-toc")).not_to_be_checked()
+
+    title = "A longer title for a manual with multiple chapters"
+    heading.evaluate("(el, title) => el.textContent = title", title)
+    expect(link).to_have_accessible_name(title)
+    assert link.evaluate("""link =>
+        link.getBoundingClientRect().right <=
+        document.querySelector('#search-wrapper').getBoundingClientRect().left
+    """)
+    link.focus()
+    link.press("ArrowRight")
+    page.wait_for_function("document.querySelector('header .header-title').scrollLeft > 0")
+    page.keyboard.press("Tab")
+    expect(search).to_be_focused()
+    search.press_sequentially("a query much longer than the mobile search field")
+    assert search.evaluate("""el => {
+        const field = el.getBoundingClientRect();
+        const header = el.closest('header').getBoundingClientRect();
+        return field.top >= header.top && field.bottom <= header.bottom &&
+            field.right <= innerWidth && el.scrollLeft > 0;
+    }""")

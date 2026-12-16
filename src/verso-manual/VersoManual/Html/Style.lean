@@ -234,6 +234,13 @@ header {
     .header-title {
         margin-left: calc(var(--verso-burger-width) + 1.5rem); /* There's 0.5 rem padding on the burger, and we want some space */
         max-width: unset;
+        font-size: 1.2rem;
+        overflow-x: auto;
+    }
+
+    /* Scroll long titles within the focusable link, clear of both controls. */
+    .header-title h1 {
+        width: max-content;
     }
 }
 
@@ -905,12 +912,10 @@ main .section-toc a:hover {
 }
 
 /* Long identifiers and URLs may have no natural breaks. Include emergency
-   breaks in the minimum widths of navigation buttons and table columns. */
+   breaks in the minimum widths of navigation buttons. */
 main .section-toc a,
 main .license-info a,
-.prev-next-buttons .local-button .where,
-main table.tabular,
-main table.tabular .hl.lean.inline {
+.prev-next-buttons .local-button .where {
     overflow-wrap: anywhere;
 }
 
