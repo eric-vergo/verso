@@ -66,6 +66,6 @@ Wait for each version so the answer includes all the blocks in that version.
 We walked to [the park][park].
                         --^ sync
                         --^ textDocument/documentHighlight
-                              --⬑ insert: "\n\nWe walked to [the park][park] and saw {hig"
+                              --⬑ insert: "\n\nWe walked to \x5bthe park\x5d\x5bpark\x5d \x7bhig"
                         --^ sync
                         --^ textDocument/documentHighlight
