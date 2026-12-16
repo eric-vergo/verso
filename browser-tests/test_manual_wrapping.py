@@ -93,6 +93,36 @@ def test_mobile_header(page: Page, server: str, reference: bool):
     menu.click()
     expect(page.locator("#toggle-toc")).not_to_be_checked()
 
+    check_header_keyboard(page)
+
+
+@pytest.mark.parametrize("width", [701, 1024, 1500])
+def test_header_beside_resizable_contents(page: Page, server: str, width: int):
+    page.set_viewport_size({"width": width, "height": 820})
+    page.goto(f"{server}/")
+    link = page.locator("header .header-title")
+    heading = link.locator("h1")
+    search = page.get_by_role("searchbox", name="Search").first
+    expect(search).to_be_visible()
+    handle = page.locator(".toc-resize-handle")
+    heading.evaluate("el => el.textContent = 'Manuals'")
+    page.evaluate("document.fonts.ready")
+    for key in [None, "Home", "End"]:
+        if key:
+            handle.press(key)
+        assert link.evaluate("""link => {
+            const title = link.getBoundingClientRect();
+            const search = document.querySelector('#search-wrapper').getBoundingClientRect();
+            return title.right <= search.left && link.scrollWidth <= link.clientWidth;
+        }""")
+
+    check_header_keyboard(page)
+
+
+def check_header_keyboard(page: Page):
+    link = page.locator("header .header-title")
+    heading = link.locator("h1")
+    search = page.get_by_role("searchbox", name="Search").first
     title = "A longer title for a manual with multiple chapters"
     heading.evaluate("(el, title) => el.textContent = title", title)
     expect(link).to_have_accessible_name(title)
@@ -105,10 +135,11 @@ def test_mobile_header(page: Page, server: str, reference: bool):
     page.wait_for_function("document.querySelector('header .header-title').scrollLeft > 0")
     page.keyboard.press("Tab")
     expect(search).to_be_focused()
-    search.press_sequentially("a query much longer than the mobile search field")
+    page.keyboard.insert_text("a freely chosen long search query " * 8)
     assert search.evaluate("""el => {
         const field = el.getBoundingClientRect();
         const header = el.closest('header').getBoundingClientRect();
+        const caret = getSelection().getRangeAt(0).getBoundingClientRect();
         return field.top >= header.top && field.bottom <= header.bottom &&
-            field.right <= innerWidth && el.scrollLeft > 0;
+            el.scrollLeft > 0 && caret.left >= field.left && caret.right <= field.right;
     }""")
