@@ -16,6 +16,7 @@ html:root {
     --verso-surface-color: #edf3fb;
     --verso-border-color: #bfcedb;
     --verso-warning-indicator-color: #996000;
+    --verso-code-info-hover-bg-color: #cfe2ff;
     --verso-structure-color: var(--verso-text-color);
     --verso-code-color: var(--verso-text-color);
     --verso-code-background-color: var(--verso-background-color);
@@ -118,7 +119,6 @@ main section > dl:not([class]) > dd {
         --verso-tooltip-bg-color: var(--verso-surface-color);
         --verso-tooltip-border-color: var(--verso-muted-color);
         --verso-tooltip-separator-color: var(--verso-border-color);
-        --verso-code-info-hover-bg-color: #cfe2ff;
         --verso-info-indicator-color: var(--verso-link-color);
         --verso-tooltip-info-border-color: var(--verso-link-color);
         --verso-code-warning-hover-bg-color: #fff3cd;
@@ -146,6 +146,7 @@ main section > dl:not([class]) > dd {
 
     main section > pre:not([class]),
     main section > pre.hl.lean,
+    main section > code.hl.lean.block,
     main section > pre code.hl.lean,
     main section > pre:not([class]) code {
         white-space: pre-wrap;

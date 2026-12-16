@@ -6,6 +6,7 @@ import VersoManual
 import VersoManual.Html.Style
 
 open Verso.Genre Manual
+open Verso.Genre.Manual.InlineLean
 
 #docs (Manual) referenceBook "Reference" :=
 :::::::
@@ -26,6 +27,14 @@ tag := "instructions"
 
 ```
 lake build
+```
+
+```lean (name := count)
+#eval "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuv".length
+```
+
+```leanOutput count
+84
 ```
 :::::::
 

@@ -1166,6 +1166,7 @@ private def referenceDarkColors : String := r#"
     --verso-surface-color: #1d3046;
     --verso-border-color: #41556e;
     --verso-warning-indicator-color: #ffbf54;
+    --verso-code-info-hover-bg-color: #23407a;
 "#
 
 /--
