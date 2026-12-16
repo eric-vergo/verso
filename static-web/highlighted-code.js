@@ -73,9 +73,19 @@
     document.addEventListener("focusin", (event) => {
         trigger = event.target.matches(tokenSelector) ? "focus" : null;
     }, options);
-    document.addEventListener("keydown", (event) => {
-        if (event.key === "Escape") trigger = null;
-    }, options);
+    // Escape also cancels the show delay, including on enclosing tokens. Leave
+    // the key available to the rest of the page and the focused control.
+    const dismissible = new Set();
+    function dismissHovers(event) {
+        if (event.key !== "Escape" || event.isComposing) return;
+        trigger = null;
+        for (const tip of dismissible) {
+            tip.clearDelayTimeouts();
+            tip.hide();
+        }
+        dismissible.clear();
+    }
+    document.addEventListener("keydown", dismissHovers, true);
 
     // A reader can reach code while other page assets are still loading.
     await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
@@ -134,7 +144,10 @@
         return null;
     });
     pending.abort();
-    if (!loadedDocData) return;
+    if (!loadedDocData) {
+        document.removeEventListener("keydown", dismissHovers, true);
+        return;
+    }
     const versoDocData = loadedDocData;
 
     function hideParentTooltips(element) {
@@ -173,6 +186,7 @@
         return info;
     }
 
+    let resumed = null;
     const defaultTippyProps = {
         /* DEBUG -- remove the space: * /
       onHide(any) { return false; },
@@ -185,7 +199,14 @@
         delay: [100, null],
         /* ignoreAttributes: true, */
         followCursor: "initial",
+        onTrigger(inst) {
+            dismissible.add(inst);
+        },
+        onUntrigger(inst) {
+            if (!inst.state.isVisible) dismissible.delete(inst);
+        },
         onShow(inst) {
+            dismissible.delete(inst);
             const ref = inst.reference;
             if (ref.className == "tactic") {
                 const toggle = ref.querySelector(":scope > input.tactic-toggle");
@@ -213,12 +234,24 @@
             if (blockedByTippy(ref)) {
                 return false;
             }
+            dismissible.add(inst);
+        },
+        onHide(inst) {
+            dismissible.delete(inst);
+        },
+        onDestroy(inst) {
+            dismissible.delete(inst);
+            if (resumed === inst) resumed = null;
         },
         onShown(inst) {
             visibleTippies.add(inst.reference);
         },
         onHidden(inst) {
             visibleTippies.delete(inst.reference);
+            if (resumed === inst) {
+                resumed = null;
+                inst.setProps({ followCursor: defaultTippyProps.followCursor });
+            }
         },
         content(tgt) {
             const content = document.createElement("span");
@@ -319,28 +352,11 @@
         active = document.activeElement;
     }
     if (active && showsContent(active)) {
-        const tip = active._tippy;
-        const { followCursor, onMount, onHidden, onDestroy } = tip.props;
-        const dismiss = (event) => {
-            if (event.key === "Escape") tip.hide();
-        };
         // Without a trigger event Tippy has no cursor coordinates. Anchor this
-        // show to the token, then resume normal cursor positioning.
-        tip.setProps({
-            onMount() {
-                document.addEventListener("keydown", dismiss);
-            },
-            onDestroy() {
-                document.removeEventListener("keydown", dismiss);
-            },
-            followCursor: false,
-            onHidden(inst) {
-                document.removeEventListener("keydown", dismiss);
-                onHidden(inst);
-                inst.setProps({ followCursor, onMount, onHidden, onDestroy });
-            },
-        });
-        tip.show();
+        // show to the token, then resume normal cursor positioning on hide.
+        resumed = active._tippy;
+        resumed.setProps({ followCursor: false });
+        resumed.show();
     }
 
     // Create/destroy token tippys when tactic checkbox toggles

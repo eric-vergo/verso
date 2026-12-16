@@ -114,6 +114,41 @@ async function check(browser, actions, expected, mode = "docs") {
         await page.mouse.move(5, 5);
         await page.hover("#alpha b");
         await verify(docs[1]);
+        const current = await focus();
+        await page.evaluate(() => {
+            window.addEventListener("keydown", event => {
+                if (event.key === "Escape") window.escapeReceived = !event.defaultPrevented;
+            });
+        });
+        await page.keyboard.press("Escape");
+        await verify(null);
+        assert.equal(await focus(), current);
+        assert.equal(await page.evaluate(() => window.escapeReceived), true);
+        if (!actions.length) {
+            await page.mouse.move(5, 5);
+            await page.keyboard.press("Tab");
+            await verify(docs[1]);
+            await page.keyboard.press("Escape");
+            await verify(null);
+            assert.equal(await focus(), "alpha");
+
+            // Hold Tippy's show delay while the pointer enters both nested triggers.
+            await page.focus("#after");
+            const point = await page.locator("#alpha b").boundingBox();
+            const start = new Date("2025-01-01T00:00:00Z");
+            await page.clock.install({ time: start });
+            await page.clock.pauseAt(new Date(start.getTime() + 1000));
+            await page.mouse.move(point.x + 2, point.y + 2);
+            assert.equal(await tips.count(), 0);
+            await page.keyboard.press("Escape");
+            await page.clock.runFor(500);
+            assert.deepEqual(await tips.allTextContents(), []);
+            await page.mouse.move(5, 5);
+            await page.clock.runFor(500);
+            await page.mouse.move(point.x + 2, point.y + 2);
+            await page.clock.runFor(500);
+            await verify(docs[1]);
+        }
         assert.deepEqual(errors, []);
     } finally {
         await page.close();
@@ -128,6 +163,7 @@ async function check(browser, actions, expected, mode = "docs") {
         });
         try {
             for (const args of [
+                [[], null],
                 [["#alpha b"], docs[1]],
                 [["Tab"], docs[1]],
                 [["#alpha b", "#alpha i"], docs[1]],
