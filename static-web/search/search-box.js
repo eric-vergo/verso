@@ -307,9 +307,16 @@ const highlightTextResult = (text, query, options = {}) => {
  */
 const dataToSearchableMap = (json, domainMappers) =>
     Object.entries(json)
-        .flatMap(([key, value]) => domainMappers[key]?.dataToSearchables(value))
+        .flatMap(([key, value]) => {
+            try {
+                return domainMappers[key]?.dataToSearchables(value) ?? [];
+            } catch (error) {
+                console.warn(`Cannot search domain ${key}:`, error);
+                return [];
+            }
+        })
         .reduce((acc, cur) => {
-            if (cur == null) {
+            if (!cur || typeof cur.searchKey !== "string" || !cur.searchKey.trim()) {
                 return acc;
             }
 
@@ -429,8 +436,13 @@ const loadBucket = (ref) => {
  */
 const getDocContents = async (ref) => {
     const resultBucket = await Promise.resolve(loadBucket(ref));
-    const doc = resultBucket[ref];
-    if (!doc) throw new Error(`Missing search document: ${ref}`);
+    const doc = resultBucket?.[ref];
+    if (!doc || typeof doc.id !== "string" || !doc.id ||
+        typeof doc.header !== "string" || typeof doc.contents !== "string" ||
+        typeof doc.context !== "string") {
+        docContents.delete(docBucket(ref));
+        throw new Error(`Invalid search document: ${ref}`);
+    }
     return doc;
 };
 
@@ -541,7 +553,8 @@ export const navigateBaseRelative = (dest) => {
 
 /**
  * Render a ranked candidate as a listbox option `<li>`. Returns `null` for full-text hits
- * whose header and body both yielded no visible highlight (the caller should skip it).
+ * without a visible highlight. If a result cannot be loaded or rendered, notify
+ * `onUnavailable` and return `null` so other results remain usable.
  *
  * `textSnippet` tunes the per-result snippet sizes for full-text hits. It has no effect
  * on semantic hits, which don't carry excerpt text.
@@ -557,26 +570,33 @@ export const navigateBaseRelative = (dest) => {
  *   document?: Document,
  *   textSnippet?: TextSnippetOptions,
  *   asOption?: boolean,
+ *   onUnavailable?: () => void,
  * }} opts
  * @return {Promise<HTMLLIElement|null>}
  */
 export const renderCandidateLi = async (candidate, opts) => {
-    const { domainMappers, filter, document: doc = document, textSnippet, asOption = true } = opts;
-    if (candidate.kind === "semantic") {
-        const { fuzzysortResult, searchable } = candidate;
-        return searchableToHtml(
-            domainMappers,
-            searchable,
-            fuzzysortResult
-                .highlight((v) => ({ v }))
-                .map((v) =>
-                    typeof v === "string" ? { t: "text", v } : { t: "highlight", v: v.v },
-                ),
-            doc,
-            asOption,
-        );
+    try {
+        const { domainMappers, filter, document: doc = document, textSnippet, asOption = true } = opts;
+        if (candidate.kind === "semantic") {
+            const { fuzzysortResult, searchable } = candidate;
+            return searchableToHtml(
+                domainMappers,
+                searchable,
+                fuzzysortResult
+                    .highlight((v) => ({ v }))
+                    .map((v) =>
+                        typeof v === "string" ? { t: "text", v } : { t: "highlight", v: v.v },
+                    ),
+                doc,
+                asOption,
+            );
+        }
+        return await textResultToHtml(filter, candidate.textMatch, doc, textSnippet, asOption);
+    } catch (error) {
+        console.warn("Search result unavailable:", error);
+        opts.onUnavailable?.();
+        return null;
     }
-    return await textResultToHtml(filter, candidate.textMatch, doc, textSnippet, asOption);
 };
 
 /**
@@ -705,15 +725,6 @@ const resultToText = (result) => {
 };
 
 /**
- * @template T
- * @template Y
- * @param {T | null | undefined} v
- * @param {(t: T) => Y} fn
- * @returns Y | undefined
- */
-const opt = (v, fn) => (v != null ? fn(v) : undefined);
-
-/**
  * This is a modified version of the combobox at https://www.w3.org/WAI/ARIA/apg/patterns/combobox/examples/combobox-autocomplete-both/
  *
  * The license for the combobox is in `licenses.md`.
@@ -785,9 +796,6 @@ class SearchBox {
      * @type {Record<string, Searchable[]>}
      */
     mappedData;
-
-    /** @type {HTMLLIElement} */
-    noResultsElement = document.createElement("li");
 
     /** @type {HTMLLIElement[]} */
     domainFilters;
@@ -884,6 +892,7 @@ class SearchBox {
         this.filter = "";
 
         this.comboboxNode.addEventListener("keydown", this.onComboboxKeyDown.bind(this));
+        this.comboboxNode.addEventListener("input", this.onInput.bind(this));
         this.comboboxNode.addEventListener("keyup", this.onComboboxKeyUp.bind(this));
         this.comboboxNode.addEventListener("click", this.onComboboxClick.bind(this));
         this.comboboxNode.addEventListener("focus", this.onComboboxFocus.bind(this));
@@ -921,8 +930,6 @@ class SearchBox {
         if (button && button.tagName === "BUTTON") {
             button.addEventListener("click", this.onButtonClick.bind(this));
         }
-
-        this.noResultsElement.textContent = "No results";
     }
 
     /**
@@ -938,11 +945,15 @@ class SearchBox {
     }
 
     /**
-     * @param {string} itemAddress
-     * @param {string|null} query
+     * Navigate to the destination already resolved for the displayed row.
+     * @param {SearchResult} result
      */
-    confirmResult(itemAddress, query = null) {
-        navigateBaseRelative(withTermsParam(itemAddress, query));
+    confirmResult(result) {
+        const link = result.htmlItem.querySelector("a.search-result-link");
+        if (link instanceof HTMLAnchorElement && this.filteredOptions.includes(result)) {
+            this.setValue(resultToText(result));
+            window.location.assign(link.href);
+        }
     }
 
     /**
@@ -992,20 +1003,26 @@ class SearchBox {
 
     // ComboboxAutocomplete Events
 
-    /**
-     * @returns {Promise<SearchResult|null>}
-     */
-    async filterOptions() {
-        const currentOptionText = opt(this.currentOption, resultToText);
-        const filter = this.filter;
+    clearOptions() {
+        this.hasHover = false;
+        this.filteredOptions = [];
+        this.firstOption = this.lastOption = this.currentOption = null;
+        this.listboxNode.replaceChildren();
+        this.setActiveDescendant(null);
+    }
 
-        if (filter.length === 0) {
-            this.filteredOptions = [];
-            this.firstOption = null;
-            this.lastOption = null;
-            this.currentOption = null;
-            this.listboxNode.textContent = "";
-            return null;
+    /**
+     * Start a new query. Independent bucket loads fill their ranked slots as they arrive.
+     * @param {boolean} show Whether typing should reveal the list.
+     */
+    filterOptions(show) {
+        const request = ++this.requestCounter;
+        const filter = this.filter;
+        this.clearOptions();
+        this.setVisualFocusCombobox();
+        if (!filter.trim()) {
+            this.close(true);
+            return;
         }
 
         const candidates = computeCandidates(filter, {
@@ -1015,89 +1032,61 @@ class SearchBox {
             docPriorities: this.docPriorities,
             searchIndex,
         });
+        const shown = candidates.slice(0, 30);
+        const status = document.createElement("li");
+        status.className = "more-results";
+        status.setAttribute("aria-live", "polite");
+        status.textContent = shown.length ? "Searching…" : "No results";
+        this.listboxNode.append(status);
+        if (show) this.open();
 
-        if (candidates.length === 0) {
-            this.filteredOptions = [];
-            this.firstOption = null;
-            this.lastOption = null;
-            this.currentOption = null;
-            this.listboxNode.textContent = "";
-            this.listboxNode.append(this.noResultsElement);
-            return null;
-        }
-
-        const totalCandidates = candidates.length;
-        const shownCandidates = candidates.slice(0, 30);
-
-        // NOTE: Cancellable speculative execution segment begins here! (No awaits before this.)
-        // The following computation is async, and so might fall behind later search results if
-        // the user types quickly. This counter detects whether the current function has become
-        // stale due to a later-starting search request
-        this.requestCounter += 1;
-        const requestCount = this.requestCounter;
-
-        // All variables need to be stored in the function and only written to the object once
-        // we decide the request was not stale
-        const /** @type {HTMLLIElement[]} */ listboxResults = [];
-        const /** @type {SearchResult[]} */ filteredOptions = [];
-        let /** @type {SearchResult | null} */ firstOption = null;
-        let /** @type {SearchResult | null} */ lastOption = null;
-        let /** @type {SearchResult|null} */ newCurrentOption = null;
-        for (const [i, candidate] of shownCandidates.entries()) {
+        /** @type {SearchResult[]} */
+        const ranked = [];
+        let pending = shown.length;
+        let unavailable = false;
+        shown.forEach(async (candidate, i) => {
             const option = await renderCandidateLi(candidate, {
                 domainMappers: this.domainMappers,
                 filter,
                 document,
+                onUnavailable: () => { unavailable = true; },
             });
-            if (!option) continue;
-            // The combobox owns keyboard focus (aria-activedescendant on the input).
-            // Keep the inner <a> out of the tab order so Tab doesn't walk into the
-            // open listbox; the click/Enter paths still navigate via `confirmResult`.
-            option.querySelector("a.search-result-link")?.setAttribute("tabindex", "-1");
-            /** @type {SearchResult} */
-            const searchResult =
-                candidate.kind === "semantic"
-                    ? {
-                          item: candidate.searchable,
-                          fuzzysortResult: candidate.fuzzysortResult,
-                          htmlItem: option,
-                      }
+            if (
+                request !== this.requestCounter ||
+                document.activeElement !== this.comboboxNode ||
+                filter !== this.comboboxNode.textContent
+            ) return;
+            if (option) {
+                option.id = `${this.listboxNode.id}-option-${i}`;
+                option.querySelector("a.search-result-link")?.setAttribute("tabindex", "-1");
+                const result = candidate.kind === "semantic"
+                    ? { item: candidate.searchable, fuzzysortResult: candidate.fuzzysortResult, htmlItem: option }
                     : { terms: filter, textItem: candidate.textMatch, htmlItem: option };
-            option.addEventListener("click", this.onOptionClick(searchResult));
-            option.addEventListener("pointerover", this.onOptionPointerover.bind(this));
-            option.addEventListener("pointerout", this.onOptionPointerout.bind(this));
-            filteredOptions.push(searchResult);
-            listboxResults.push(option);
-            if (i === 0) firstOption = searchResult;
-            if (i === shownCandidates.length - 1) lastOption = searchResult;
-            if (currentOptionText === resultToText(searchResult) && !newCurrentOption) {
-                newCurrentOption = searchResult;
+                ranked[i] = result;
+                option.addEventListener("click", this.onOptionClick(result));
+                option.addEventListener("pointerover", this.onOptionPointerover.bind(this));
+                option.addEventListener("pointerout", this.onOptionPointerout.bind(this));
+                this.filteredOptions = ranked.filter(Boolean);
+                this.firstOption = this.filteredOptions[0] ?? null;
+                this.lastOption = this.filteredOptions.at(-1) ?? null;
+                const next = this.filteredOptions[this.filteredOptions.indexOf(result) + 1];
+                this.listboxNode.insertBefore(option, next?.htmlItem ?? status);
+                // A higher-ranked row arriving later must not move a keyboard selection.
+                if (!this.listboxHasVisualFocus) {
+                    this.currentOption = this.firstOption;
+                    if (show) this.setCurrentOptionStyle(this.currentOption);
+                }
             }
-        }
-
-        const moreResults = document.createElement("li");
-        moreResults.textContent = `Showing ${filteredOptions.length}/${totalCandidates} results`;
-        moreResults.className = `more-results`;
-        listboxResults.push(moreResults);
-
-        if (this.requestCounter !== requestCount) {
-            return null; // Cancel stale computation
-        }
-
-        // Finalize completed computation, store intermediate results back to object
-        this.filteredOptions = filteredOptions;
-        this.firstOption = firstOption;
-        this.lastOption = lastOption;
-        if (newCurrentOption) {
-            this.currentOption = newCurrentOption;
-        }
-        if (!this.currentOption) {
-            this.currentOption = this.firstOption;
-        }
-        this.listboxNode.textContent = "";
-        this.listboxNode.append(...listboxResults);
-
-        return newCurrentOption ?? this.firstOption;
+            if (--pending) return;
+            const n = this.filteredOptions.length;
+            if (unavailable) {
+                status.textContent = n ? `Showing ${n}. Some results unavailable.` : "Results unavailable.";
+            } else if (shown.length < candidates.length) {
+                status.textContent = `Showing ${n} from the top ${shown.length} matches`;
+            } else {
+                status.textContent = n ? `Showing ${n}/${n} results` : "No results";
+            }
+        });
     }
 
     /**
@@ -1175,11 +1164,11 @@ class SearchBox {
             force ||
             (!this.comboboxHasVisualFocus && !this.listboxHasVisualFocus && !this.hasHover)
         ) {
-            this.setCurrentOptionStyle(null);
+            this.requestCounter++;
+            this.clearOptions();
             this.listboxNode.style.display = "none";
             this.comboboxNode.setAttribute("aria-expanded", "false");
             this.buttonNode?.setAttribute("aria-expanded", "false");
-            this.setActiveDescendant(null);
         }
     }
 
@@ -1189,26 +1178,19 @@ class SearchBox {
      * @param {KeyboardEvent} event
      * @returns void
      */
-    async onComboboxKeyDown(event) {
+    onComboboxKeyDown(event) {
         let eventHandled = false;
         const altKey = event.altKey;
 
-        if (event.ctrlKey || event.shiftKey) {
+        if (event.key === "Enter" && !event.isComposing) event.preventDefault();
+        if (event.ctrlKey || event.shiftKey || event.isComposing) {
             return;
         }
 
         switch (event.key) {
             case "Enter":
-                if (this.listboxHasVisualFocus) {
-                    this.setValue(opt(this.currentOption, resultToText) ?? "");
-                    if (this.currentOption) {
-                        if ("fuzzysortResult" in this.currentOption) {
-                            this.confirmResult(this.currentOption.item.address);
-                        } else {
-                            const doc = await getDocContents(this.currentOption.textItem.ref);
-                            this.confirmResult(doc.id, this.currentOption.terms);
-                        }
-                    }
+                if (this.listboxHasVisualFocus && this.currentOption) {
+                    this.confirmResult(this.currentOption);
                 } else if (this.searchPagePath && this.filter.trim().length > 0) {
                     // Submit the query to the full-page search results view.
                     navigateBaseRelative(
@@ -1222,6 +1204,7 @@ class SearchBox {
 
             case "Down":
             case "ArrowDown":
+                if (!this.listboxNode.childNodes.length) this.filterOptions(true);
                 if (this.filteredOptions.length > 0 && this.firstOption != null) {
                     if (altKey) {
                         this.open();
@@ -1243,6 +1226,7 @@ class SearchBox {
 
             case "Up":
             case "ArrowUp":
+                if (!this.listboxNode.childNodes.length) this.filterOptions(true);
                 if (
                     this.filteredOptions.length > 0 &&
                     this.currentOption != null &&
@@ -1266,11 +1250,10 @@ class SearchBox {
                 if (this.isOpen()) {
                     this.close(true);
                     this.filter = this.comboboxNode.textContent;
-                    await this.filterOptions();
                     this.setVisualFocusCombobox();
                 } else {
                     this.setValue("");
-                    this.comboboxNode.textContent = "";
+                    this.filterOptions(false);
                 }
                 eventHandled = true;
                 break;
@@ -1304,7 +1287,7 @@ class SearchBox {
      * @param {KeyboardEvent} event
      * @returns void
      */
-    async onComboboxKeyUp(event) {
+    onComboboxKeyUp(event) {
         let eventHandled = false;
 
         if (event.key === "Escape" || event.key === "Esc") {
@@ -1324,25 +1307,8 @@ class SearchBox {
                 break;
 
             default:
-                if (this.comboboxNode.textContent !== this.filter) {
-                    this.filter = this.comboboxNode.textContent;
-                    this.setVisualFocusCombobox();
-                    this.setCurrentOptionStyle(null);
-                    eventHandled = true;
-                    const option = await this.filterOptions();
-                    if (option) {
-                        if (this.isClosed() && this.comboboxNode.textContent.length) {
-                            this.open();
-                        }
-
-                        this.setCurrentOptionStyle(option);
-                        this.setOption(option);
-                    } else {
-                        this.close();
-                        this.setActiveDescendant(null);
-                    }
-                }
-
+                // The abbreviation rewriter can also change the text without an input event.
+                this.onInput();
                 break;
         }
 
@@ -1353,21 +1319,29 @@ class SearchBox {
     }
 
     onComboboxClick() {
-        if (this.isOpen()) {
+        if (!this.listboxNode.childNodes.length) this.filterOptions(true);
+        else if (this.isOpen()) {
             this.close(true);
         } else {
             this.open();
         }
     }
 
-    async onComboboxFocus() {
+    onInput() {
+        if (this.comboboxNode.textContent !== this.filter) {
+            this.filter = this.comboboxNode.textContent;
+            this.filterOptions(true);
+        }
+    }
+
+    onComboboxFocus() {
         this.filter = this.comboboxNode.textContent;
-        await this.filterOptions();
-        this.setVisualFocusCombobox();
-        this.setCurrentOptionStyle(null);
+        this.filterOptions(false);
     }
 
     onComboboxBlur() {
+        if (this.hasHover) this.requestCounter++;
+        else this.close(true);
         this.removeVisualFocusAll();
         // Remove empty space created by browser after user deletes entered text.
         // Makes the placeholder appear again.
@@ -1425,14 +1399,8 @@ class SearchBox {
         /**
          * @returns void
          */
-        return async () => {
-            this.comboboxNode.textContent = resultToText(result);
-            if ("fuzzysortResult" in result) {
-                this.confirmResult(result.item.address);
-            } else {
-                const doc = await getDocContents(result.textItem.ref);
-                this.confirmResult(doc.id, resultToText(result));
-            }
+        return () => {
+            this.confirmResult(result);
             this.close(true);
         };
     }
@@ -1451,7 +1419,8 @@ class SearchBox {
 /**
  * @typedef {{
  *   searchWrapper: HTMLElement;
- *   data: any;
+ *   data?: any;
+ *   mappedData?: Record<string, Searchable[]>;
  *   domainMappers: Record<string, DomainMapper>;
  *   searchPriorities?: SearchPrioritiesInput;
  *   docPriorities?: Record<string, number>;
@@ -1462,6 +1431,7 @@ class SearchBox {
 export const registerSearch = ({
     searchWrapper,
     data,
+    mappedData,
     domainMappers,
     searchPriorities,
     docPriorities,
@@ -1487,7 +1457,7 @@ export const registerSearch = ({
             buttonNode,
             listboxNode,
             domainMappers,
-            dataToSearchableMap(data, domainMappers),
+            mappedData ?? dataToSearchableMap(data, domainMappers),
             priorities,
             docPriorities ?? {},
             searchPagePath ?? null,
@@ -1512,3 +1482,41 @@ export const getDocContentsFor = (ref) => getDocContents(ref);
  * @return {Record<string, Searchable[]>}
  */
 export const buildSearchableMap = (json, domainMappers) => dataToSearchableMap(json, domainMappers);
+
+/**
+ * Load the names and the optional full-text index independently. A site can offer either
+ * search on its own. Do not expose an editable control until its handlers are ready.
+ * @param {Element} host
+ * @param {DomainMappers} domainMappers
+ * @param {(state: {mappedData: Record<string, Searchable[]>, searchIndex: TextSearchIndex,
+ *   docPriorities: Record<string, number>}) => void} mount
+ */
+export const mountSearch = async (host, domainMappers, mount) => {
+    const status = document.createElement("span");
+    status.setAttribute("role", "status");
+    status.textContent = "Loading search…";
+    host.append(status);
+
+    const loadNames = async () => {
+        try {
+            const response = await fetch("xref.json");
+            if (!response.ok) throw new Error(response.statusText);
+            return buildSearchableMap(await response.json(), domainMappers);
+        } catch (error) {
+            console.warn("Name search is unavailable:", error);
+            return {};
+        }
+    };
+
+    try {
+        const [mappedData, docPriorities] = await Promise.all([loadNames(), loadSearchIndex()]);
+        if (searchIndex || Object.keys(mappedData).length > 0) {
+            mount({ mappedData, searchIndex, docPriorities });
+            status.remove();
+            return;
+        }
+    } catch (error) {
+        console.warn("Cannot initialize search:", error);
+    }
+    status.textContent = "Search unavailable. Try reloading.";
+};

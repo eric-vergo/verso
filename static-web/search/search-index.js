@@ -34,11 +34,16 @@
             }
             return response.json();
         })
-        .then((data) => ({
-            index: windowAny.elasticlunr ? windowAny.elasticlunr.Index.load(data.index) : null,
-            docPriorities: data.priorities ?? {},
-            version: data.version,
-        }))
+        .then((data) => {
+            if (typeof data.version !== "string" || !data.version) {
+                throw new Error("Missing search index version");
+            }
+            return {
+                index: windowAny.elasticlunr ? windowAny.elasticlunr.Index.load(data.index) : null,
+                docPriorities: data.priorities ?? {},
+                version: data.version,
+            };
+        })
         .catch((error) => {
             console.error("The full-text search index is unavailable:", error);
             return null;
