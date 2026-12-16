@@ -755,3 +755,21 @@ and its border extension paints the outline triangle with the box's border color
 .verso-message .text {
     white-space: pre-wrap;
 }
+
+.hl.lean.verso-doc-block:focus-visible,
+p.verso-doc-block:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+.hl.lean .verso-doc-current {
+    outline: 2px solid currentColor;
+    text-decoration: underline;
+}
+
+.verso-doc-hint {
+    font: 0.9rem/1.5 system-ui, sans-serif;
+    border-bottom: 1px solid currentColor;
+    margin-bottom: 0.4rem;
+    user-select: none;
+}

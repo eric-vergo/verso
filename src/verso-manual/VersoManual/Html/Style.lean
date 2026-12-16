@@ -940,38 +940,46 @@ main .section-toc a:hover {
    breaks in the minimum widths of navigation buttons. */
 main .section-toc a,
 main .license-info a,
+main .license-info p,
 .prev-next-buttons .local-button .where {
     overflow-wrap: anywhere;
 }
 
 /******** Manual-specific changes to highlighted Lean code ********/
 
-/* Don't scroll horizontally due to long identifiers (e.g. option names) */
-@media screen and (max-width: 700px) {
-    .hl.lean.inline {
+/* A narrow column can occur at any viewport width, for example beside
+   the table of contents. Break long inline identifiers only when necessary. */
+@media screen {
+    .hl.lean.inline,
+    main p code:not(.block) {
         overflow-wrap: break-word;
     }
 }
 
 /******** Permalink widgets ********/
 
+/* Reserve the icon and its gap beside the last line, even when the
+   heading ends in a word long enough to need emergency breaks. */
+:has(> .permalink-widget.inline) {
+    padding-inline-end: calc(0.5rem + 0.75em);
+}
+
 .permalink-widget.inline {
     opacity: 0;
     text-decoration: none;
     font-size: 50%;
     vertical-align: 10%;
-    margin-left: 0.5rem;
-    width: 0;
     position: relative;
 }
 
 .permalink-widget.inline > a {
     position: absolute;
     bottom: 0;
-    left: 0;
+    inset-inline-start: 0.5rem;
 }
 
-:hover > .permalink-widget.inline {
+:hover > .permalink-widget.inline,
+.permalink-widget.inline:focus-within {
     opacity: 1;
 }
 

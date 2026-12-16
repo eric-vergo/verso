@@ -143,3 +143,100 @@ def check_header_keyboard(page: Page):
         return field.top >= header.top && field.bottom <= header.bottom &&
             el.scrollLeft > 0 && caret.left >= field.left && caret.right <= field.right;
     }""")
+
+
+def check_inline_wrapping(page: Page):
+    name = "Highlighted.WebAssets.tippy.border.css"
+    label = page.locator("p code.hl.lean.inline").filter(has_text=name)
+    for width in [700, 701, 710, 720, 721, 740, 760, 800, 850, 900]:
+        page.set_viewport_size({"width": width, "height": 844})
+        assert label.inner_text() == name
+        assert label.evaluate("""code => {
+            const p = code.closest("p").getBoundingClientRect();
+            return [...code.getClientRects()].every(r =>
+                r.left >= p.left - 1 && r.right <= p.right + 1);
+        }"""), width
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        if width == 701:
+            # Long signatures keep their own horizontal scroll area.
+            assert page.locator("pre.name-and-type").evaluate_all("""blocks => blocks.some(b => {
+                b.scrollLeft = 20;
+                const moved = b.scrollLeft > 0;
+                b.scrollLeft = 0;
+                return moved && ["auto", "scroll"].includes(getComputedStyle(b).overflowX);
+            })""")
+
+
+def test_output_formats_wrapping(browser, server: str):
+    for scripts in [False, True]:
+        page = browser.new_page(java_script_enabled=scripts, viewport={"width": 360, "height": 844})
+        try:
+            page.goto(f"{server}/Output-Formats/")
+            heading = page.locator("h1#outputs")
+            link = heading.get_by_role("link", name="🔗", exact=True)
+            assert link.get_attribute("title") == "Permalink"
+            page.evaluate("document.fonts.ready")
+            check_inline_wrapping(page)
+            for title in [None, "Documentation" * 8]:
+                if title:
+                    heading.evaluate("(h, text) => h.firstChild.data = text", title)
+                for width in [360, 320, 350, 359, 361, 364, 375, 699, 700, 701, 1280]:
+                    page.set_viewport_size({"width": width, "height": 844})
+                    assert link.evaluate("""a => {
+                        const h = a.closest('h1');
+                        const text = h.firstChild;
+                        const last = document.createRange();
+                        last.setStart(text, text.length - 1);
+                        last.setEnd(text, text.length);
+                        const word = last.getBoundingClientRect();
+                        const icon = a.getBoundingClientRect();
+                        const bounds = h.getBoundingClientRect();
+                        return icon.left >= word.right - 1 && icon.right <= bounds.right + 1 &&
+                            icon.top < word.bottom && icon.bottom > word.top &&
+                            document.documentElement.scrollWidth <= innerWidth;
+                    }"""), (scripts, width, title)
+                page.set_viewport_size({"width": 360, "height": 844})
+                page.mouse.move(1, 1)
+                before = heading.bounding_box()
+                page.locator("main .prev-next-buttons").first.locator("a").last.focus()
+                # WebKit uses Option-Tab to include native links on macOS.
+                tab = "Alt+Tab" if page.context.browser.browser_type.name == "webkit" else "Tab"
+                page.keyboard.press(tab)
+                assert link.evaluate("a => a === document.activeElement")
+                assert link.evaluate("a => getComputedStyle(a.parentElement).opacity === '1'")
+                assert heading.bounding_box() == before
+                page.keyboard.press(tab)
+                link.hover()
+                assert link.evaluate("a => getComputedStyle(a.parentElement).opacity === '1'")
+                assert link.evaluate("a => a.matches(':hover')")
+        finally:
+            page.close()
+
+
+@pytest.mark.parametrize("path, selector, word", [
+    ("releases", "p code", "Verso.Genre.Manual.Markdown.HeaderMapping"),
+    ("Development-Server", "p code", "follow_symlinks_outside_root"),
+    ("Dependencies", ".license-info p", "combobox-autocomplete-both/"),
+])
+def test_long_words_in_prose(browser, server: str, path: str, selector: str, word: str):
+    for scripts in [False, True]:
+        page = browser.new_page(java_script_enabled=scripts, viewport={"width": 360, "height": 844})
+        try:
+            page.goto(f"{server}/{path}/")
+            page.evaluate("document.fonts.ready")
+            label = page.locator("main").locator(selector).filter(has_text=word)
+            original = label.text_content()
+            assert word in original
+            for width in [360, 320, 375, 390, 449, 450, 570, 700, 701, 720, 745, 746, 800, 850, 900]:
+                page.set_viewport_size({"width": width, "height": 844})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+                assert label.evaluate("""element => {
+                    const column = element.closest("p").getBoundingClientRect();
+                    const range = document.createRange();
+                    range.selectNodeContents(element);
+                    return [...range.getClientRects()].every(r =>
+                        r.left >= column.left - 1 && r.right <= column.right + 1);
+                }"""), width
+            assert label.text_content() == original
+        finally:
+            page.close()

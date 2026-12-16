@@ -1,4 +1,4 @@
-window.onload = async () => {
+;(async () => {
     // Don't show hovers inside of closed tactic states
     function blockedByTactic(elem) {
         let parent = elem.parentNode;
@@ -16,9 +16,17 @@ window.onload = async () => {
 
     // The innermost element under the pointer, used to show only the most specific hover
     let hoverTarget = null;
+    let pointerX, pointerY;
+    let parked = false;
+    function trackPointer(event) {
+        if (pointerX !== event.clientX || pointerY !== event.clientY) parked = false;
+        pointerX = event.clientX;
+        pointerY = event.clientY;
+    }
     document.addEventListener(
         "mouseover",
         (e) => {
+            trackPointer(e);
             hoverTarget = e.target;
         },
         true,
@@ -56,6 +64,39 @@ window.onload = async () => {
         }
         return null;
     }
+
+    const tokenSelector =
+        ".hl.lean .const.token, .hl.lean .keyword.token, .hl.lean .literal.token, .hl.lean .option.token, .hl.lean .var.token, .hl.lean .typed.token, .hl.lean .has-info, .hl.lean .tactic, .hl.lean .level-var, .hl.lean .level-const, .hl.lean .level-op, .hl.lean .sort";
+
+    // Tippy attaches its triggers only after the documentation arrives. Remember the
+    // latest trigger while waiting, respecting Escape even within a multi-part token.
+    const pending = new AbortController();
+    const options = { capture: true, signal: pending.signal };
+    let trigger = null;
+    document.addEventListener("mouseover", (event) => {
+        const token = event.target.closest(tokenSelector);
+        if (!token) trigger = null;
+        else if (!token.contains(event.relatedTarget)) trigger = "hover";
+    }, options);
+    document.addEventListener("focusin", (event) => {
+        trigger = event.target.matches(tokenSelector) ? "focus" : null;
+    }, options);
+    // Escape also cancels the show delay, including on enclosing tokens. Leave
+    // the key available to the rest of the page and the focused control.
+    const dismissible = new Set();
+    function dismissHovers(event) {
+        if (event.key !== "Escape" || event.isComposing) return;
+        trigger = null;
+        for (const tip of dismissible) {
+            tip.clearDelayTimeouts();
+            tip.hide();
+        }
+        dismissible.clear();
+    }
+    document.addEventListener("keydown", dismissHovers, true);
+
+    // A reader can reach code while other page assets are still loading.
+    await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
 
     // Binding highlights via event delegation with cached lookups
     const bindingCache = new Map(); // context+binding -> [token elements]
@@ -110,7 +151,11 @@ window.onload = async () => {
         console.error("Failed to load hover data:", error);
         return null;
     });
-    if (!loadedDocData) return;
+    pending.abort();
+    if (!loadedDocData) {
+        document.removeEventListener("keydown", dismissHovers, true);
+        return;
+    }
     const versoDocData = loadedDocData;
 
     function hideParentTooltips(element) {
@@ -149,6 +194,8 @@ window.onload = async () => {
         return info;
     }
 
+    let keyboardTip = null;
+    let resumed = null;
     const defaultTippyProps = {
         /* DEBUG -- remove the space: * /
       onHide(any) { return false; },
@@ -161,7 +208,16 @@ window.onload = async () => {
         delay: [100, null],
         /* ignoreAttributes: true, */
         followCursor: "initial",
+        onTrigger(inst, event) {
+            if (event.type === "focus") parked = false;
+            dismissible.add(inst);
+        },
+        onUntrigger(inst) {
+            if (!inst.state.isVisible) dismissible.delete(inst);
+        },
         onShow(inst) {
+            dismissible.delete(inst);
+            if (keyboardTip || parked) return false;
             const ref = inst.reference;
             if (ref.className == "tactic") {
                 const toggle = ref.querySelector(":scope > input.tactic-toggle");
@@ -189,12 +245,24 @@ window.onload = async () => {
             if (blockedByTippy(ref)) {
                 return false;
             }
+            dismissible.add(inst);
+        },
+        onHide(inst) {
+            dismissible.delete(inst);
+        },
+        onDestroy(inst) {
+            dismissible.delete(inst);
+            if (resumed === inst) resumed = null;
         },
         onShown(inst) {
             visibleTippies.add(inst.reference);
         },
         onHidden(inst) {
             visibleTippies.delete(inst.reference);
+            if (resumed === inst) {
+                resumed = null;
+                inst.setProps({ followCursor: defaultTippyProps.followCursor });
+            }
         },
         content(tgt) {
             const content = document.createElement("span");
@@ -281,14 +349,230 @@ window.onload = async () => {
         return tactic && tactic !== el && closedTactics.has(tactic);
     }
 
-    const tokenSelector =
-        ".hl.lean .const.token, .hl.lean .keyword.token, .hl.lean .literal.token, .hl.lean .option.token, .hl.lean .var.token, .hl.lean .typed.token, .hl.lean .has-info, .hl.lean .tactic, .hl.lean .level-var, .hl.lean .level-const, .hl.lean .level-op, .hl.lean .sort";
     tippy(
         Array.from(document.querySelectorAll(tokenSelector)).filter(
             (el) => !isInsideClosedTactic(el),
         ),
         defaultTippyProps,
     );
+
+    let active;
+    if (trigger === "hover" && hoverTarget?.matches(":hover")) {
+        active = innermostShowable(hoverTarget);
+    } else if (trigger === "focus" && document.activeElement?.matches(tokenSelector)) {
+        active = document.activeElement;
+    }
+    if (active && showsContent(active)) {
+        // Without a trigger event Tippy has no cursor coordinates. Anchor this
+        // show to the token, then resume normal cursor positioning on hide.
+        resumed = active._tippy;
+        resumed.setProps({ followCursor: false });
+        resumed.show();
+    }
+
+    // Each code block or paragraph contributes one keyboard stop. Its links
+    // retain their native Tab order. Read the rendered branch on demand.
+    // Signatures can have separate narrow and wide copies, and proof states
+    // can open and close.
+    const blockSelector = "code.hl.lean.block, pre.hl.lean";
+    const excluded = ".hover-info, .hover-container, .popup, [data-tippy-root]";
+
+    function documented(el) {
+        const id = el.dataset.versoHover;
+        const hasDoc = Object.hasOwn(versoDocData, id) && versoDocData[id];
+        return showsContent(el) && (hasDoc || el.matches(".has-info, .tactic"));
+    }
+
+    function available(el) {
+        return documented(el) && !el.closest("[inert], [aria-hidden=true]") &&
+            el.getClientRects().length && getComputedStyle(el).visibility === "visible";
+    }
+
+    function browse(block, candidates) {
+        let index = 0;
+        let term;
+        let tip;
+        const session = new AbortController();
+        const options = { signal: session.signal };
+        const previousDescription = block.getAttribute("aria-describedby");
+
+        function close() {
+            term?.classList.remove("verso-doc-current");
+            if (previousDescription === null) block.removeAttribute("aria-describedby");
+            else block.setAttribute("aria-describedby", previousDescription);
+            // Removing a tooltip beneath a stationary pointer can fire a
+            // mouseenter on another token. Wait for actual movement or focus.
+            if (tip) parked = true;
+            tip?.destroy();
+            tip = null;
+            keyboardTip = null;
+        }
+        function leave(event) {
+            if (event.relatedTarget === block || tip?.popper.contains(event.relatedTarget)) return;
+            close();
+            session.abort();
+        }
+
+        function show(step) {
+            const terms = candidates.filter(available);
+            const position = terms.indexOf(term);
+            if (position >= 0) index = position;
+            if (!terms.length) return close();
+            term?.classList.remove("verso-doc-current");
+            index = (Math.min(index, terms.length - 1) + step + terms.length) % terms.length;
+            term = terms[index];
+            term.classList.add("verso-doc-current");
+            term.scrollIntoView({ block: "nearest", inline: "nearest" });
+
+            const content = document.createElement("div");
+            const hint = document.createElement("div");
+            hint.className = "verso-doc-hint";
+            const body = term._tippy.props.content.cloneNode(true);
+            const links = body.querySelectorAll("a[href]");
+            links.forEach(a => a.tabIndex = -1);
+            hint.textContent = `Lean docs ${index + 1} of ${terms.length} · ← → browse · Esc dismiss` +
+                (links.length ? " · Enter for links" : "");
+            content.append(hint, body);
+            if (!tip) {
+                for (const inst of dismissible) {
+                    inst.clearDelayTimeouts();
+                    inst.hide();
+                }
+                tip = tippy(block, {
+                    trigger: "manual",
+                    interactive: true,
+                    duration: 0,
+                    theme: "lean",
+                    role: "group",
+                    hideOnClick: false,
+                    appendTo: block.closest("dialog") || document.body,
+                    aria: { expanded: false, content: null },
+                    getReferenceClientRect: () => term.getBoundingClientRect(),
+                    content,
+                });
+                keyboardTip = tip;
+                tip.popper.addEventListener("focusout", leave);
+                tip.popper.addEventListener("keydown", handleKey);
+                tip.popper.setAttribute("aria-live", "polite");
+                tip.popper.setAttribute("aria-atomic", "true");
+                block.setAttribute("aria-describedby",
+                    [previousDescription, tip.popper.id].filter(Boolean).join(" "));
+                tip.show();
+            } else {
+                tip.setContent(content);
+            }
+        }
+
+        function handleKey(event) {
+            if (event.isComposing || event.ctrlKey || event.metaKey) return;
+            // The tooltip can be at the end of the document. At its boundary,
+            // resume native tab navigation at the source block.
+            if (event.key === "Tab" && event.target !== block && tip) {
+                const links = tip.popper.querySelectorAll("a[href]");
+                if (event.target === links[event.shiftKey ? 0 : links.length - 1]) {
+                    block.focus({ preventScroll: true });
+                    close();
+                    if (event.shiftKey) event.preventDefault();
+                }
+                return;
+            }
+            if (event.altKey || event.shiftKey) return;
+            if (event.key === "Escape" && tip) {
+                if (event.target !== block) block.focus({ preventScroll: true });
+                close();
+            } else if (event.target !== block || !window.getSelection().isCollapsed) {
+                return;
+            } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                show(event.key === "ArrowLeft" ? -1 : 1);
+            } else if (event.key === "Enter" && tip) {
+                const links = tip.popper.querySelectorAll("a[href]");
+                if (!links.length) return;
+                links.forEach(a => a.removeAttribute("tabindex"));
+                links[0].focus();
+            } else {
+                return;
+            }
+            event.preventDefault();
+        }
+
+        document.addEventListener("mousemove", trackPointer, options);
+        block.addEventListener("blur", leave, options);
+        block.addEventListener("keydown", handleKey, options);
+        window.addEventListener("resize", () => {
+            if (tip && document.activeElement === block) show(0);
+        }, options);
+        if (block.matches(":focus-visible")) show(0);
+    }
+
+    // Finish layout reads before changing the page's tab order.
+    const blocks = [];
+    for (const block of document.querySelectorAll(blockSelector)) {
+        if (block.closest(excluded + ", a, [contenteditable]") || block.hasAttribute("tabindex"))
+            continue;
+        const candidates = Array.from(block.querySelectorAll(tokenSelector)).filter(el =>
+            !el.closest(excluded) && el.closest(blockSelector) === block);
+        if (!candidates.some(documented)) continue;
+        if (block.getClientRects().length && !candidates.some(available)) continue;
+        blocks.push({ block, candidates });
+    }
+    for (const { block, candidates } of blocks) {
+        block.classList.add("verso-doc-block");
+        block.tabIndex = 0;
+        block.addEventListener("focus", () => {
+            if (!keyboardTip) browse(block, candidates);
+        });
+    }
+
+    // Group inline snippets by paragraph, including snippets inside emphasis
+    // and links. Do not take over author-managed controls or visual copies.
+    const prose = new Map();
+    const skipInline = [
+        excluded, blockSelector, "[hidden]", "[inert]", "[aria-hidden=true]",
+        "[aria-readonly=true]", "[contenteditable]", "button", "label",
+        "select", "textarea", '[role="img"]', '[role="textbox"]',
+    ].join(", ");
+    for (const code of document.querySelectorAll("p code.hl.lean.inline")) {
+        const block = code.closest("p");
+        if (block.matches("[tabindex], [role]") || block.closest("a") ||
+            code.closest(skipInline)) continue;
+        for (const el of code.querySelectorAll(tokenSelector)) {
+            const managed = el.closest("[tabindex]");
+            if (managed && block.contains(managed)) continue;
+            if (el.closest(skipInline) || !documented(el)) continue;
+            if (!prose.has(block)) prose.set(block, []);
+            prose.get(block).push(el);
+        }
+    }
+    function startReading(event) {
+        const p = event.currentTarget;
+        if (!keyboardTip) browse(p, prose.get(p));
+    }
+
+    // A paragraph can contain documentation only in its narrow layout.
+    // Also reevaluate when a disclosure reveals or hides its contents.
+    function refreshProse() {
+        const changes = [];
+        for (const [p, candidates] of prose) {
+            const enabled = p.classList.contains("verso-doc-block");
+            if (!enabled && p.hasAttribute("tabindex")) continue;
+            if (enabled !== candidates.some(available)) changes.push([p, !enabled]);
+        }
+        for (const [p, enable] of changes) {
+            p.classList.toggle("verso-doc-block", enable);
+            if (enable) {
+                p.tabIndex = 0;
+                p.addEventListener("focus", startReading);
+            } else {
+                p.removeAttribute("tabindex");
+                p.removeEventListener("focus", startReading);
+            }
+        }
+    }
+    if (prose.size) {
+        refreshProse();
+        window.addEventListener("resize", refreshProse);
+        document.addEventListener("toggle", refreshProse, true);
+    }
 
     // Create/destroy token tippys when tactic checkbox toggles
     const tacticTippySelector =
@@ -297,6 +581,7 @@ window.onload = async () => {
         const toggle = tactic.querySelector(":scope > input.tactic-toggle");
         if (toggle)
             toggle.addEventListener("change", () => {
+                parked = false;
                 if (toggle.checked) {
                     closedTactics.delete(tactic);
                     tactic.querySelectorAll(tacticTippySelector).forEach((el) => {
@@ -321,4 +606,4 @@ window.onload = async () => {
                 }, 0);
             });
     });
-};
+})();
