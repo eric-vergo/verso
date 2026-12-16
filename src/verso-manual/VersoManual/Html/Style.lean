@@ -215,6 +215,7 @@ header {
     font-size: 2rem;
     font-weight: bold;
     display: block;
+    overflow-x: auto;
     /* Left-aligned by default, to align with the content that does the same. Centered
        only when the content area is wide enough (see below). */
     margin: 0;
@@ -224,7 +225,8 @@ header {
    default ToC width this is the old 1500px viewport breakpoint. */
 @container header-title (width >= 1212px) {
     .header-title {
-        margin: 0 auto;
+        /* Anchor the left edge even when search limits the title on the right. */
+        margin-left: max(0px, (100% - var(--verso-content-max-width)) / 2);
         max-width: var(--verso-content-max-width);
     }
 }
@@ -234,10 +236,13 @@ header {
     .header-title {
         margin-left: calc(var(--verso-burger-width) + 1.5rem); /* There's 0.5 rem padding on the burger, and we want some space */
         max-width: unset;
+        font-size: 1.2rem;
     }
 }
 
 .header-title h1 {
+    /* Scroll long titles within the focusable link, clear of the other controls. */
+    width: max-content;
     margin: 0;
     font-size: inherit;
     font-weight: inherit;
@@ -902,6 +907,14 @@ main .section-toc a, main .section-toc a:visited {
 
 main .section-toc a:hover {
     text-decoration: underline;
+}
+
+/* Long identifiers and URLs may have no natural breaks. Include emergency
+   breaks in the minimum widths of navigation buttons. */
+main .section-toc a,
+main .license-info a,
+.prev-next-buttons .local-button .where {
+    overflow-wrap: anywhere;
 }
 
 /******** Manual-specific changes to highlighted Lean code ********/

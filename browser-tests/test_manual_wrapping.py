@@ -1,0 +1,145 @@
+# Released under Apache 2.0 license as described in the file LICENSE.
+# Authors: Eric Vergo, GPT-6.3 Astra (OpenAI)
+"""Exercise long manual labels in the rendered site's content column."""
+
+from pathlib import Path
+
+import pytest
+from playwright.sync_api import Page, expect
+
+
+@pytest.mark.parametrize("reference", [False, True])
+def test_manual_wrapping(page: Page, server: str, reference: bool):
+    page.set_viewport_size({"width": 320, "height": 820})
+    page.goto(f"{server}/")
+    if reference:
+        page.add_style_tag(path=Path(__file__).parents[1] / "static-web" / "reference.css")
+
+    # Keep the site's stylesheet, fonts and layout. Use labels long enough to
+    # overflow at phone width and short enough for one line on a wide screen.
+    name = "DocumentationForTheInternationalCharacterDatabase"
+    url = f"https://example.org/{name}"
+    column = page.locator("main .content-wrapper")
+    column.evaluate(
+        "(el, markup) => el.innerHTML = markup",
+        f"""
+        <section>
+          <ol class="section-toc"><li><a href="#license">{name}</a></li></ol>
+          <section class="license-info" id="license"><a class="link" href="{url}">{url}</a></section>
+          <nav class="prev-next-buttons">
+            <a class="local-button" rel="next" href="#license">
+              <span class="where">{name}</span><span class="arrow">→</span>
+            </a>
+          </nav>
+        </section>
+        """,
+    )
+    for width, scheme in [(320, "light"), (320, "dark"), (1280, "light")]:
+        page.set_viewport_size({"width": width, "height": 820})
+        page.emulate_media(color_scheme=scheme)
+        page.evaluate("document.fonts.ready")
+        for selector in [".section-toc a", ".license-info a", ".where"]:
+            label = column.locator(selector)
+            expect(label).to_be_visible()
+            expect(label).to_have_text(url if selector == ".license-info a" else name)
+            boxes = label.evaluate(
+                """el => {
+                    const range = document.createRange();
+                    range.selectNodeContents(el);
+                    const bounds = el.closest('section').getBoundingClientRect();
+                    return [...range.getClientRects()].map(r =>
+                        [r.left - bounds.left, bounds.right - r.right]);
+                }"""
+            )
+            if width == 320:
+                assert len(boxes) > 1, (selector, boxes)
+            else:
+                assert len(boxes) == 1, (selector, boxes)
+            assert all(min(box) >= -1 for box in boxes), (selector, boxes)
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        if width == 320 and scheme == "light":
+            column.locator(".section-toc a").click()
+            expect(column.locator(".license-info:target")).to_be_visible()
+
+    expect(column.locator(".license-info a")).to_have_attribute("href", url)
+
+
+@pytest.mark.parametrize("reference", [False, True])
+def test_mobile_header(page: Page, server: str, reference: bool):
+    page.set_viewport_size({"width": 320, "height": 820})
+    page.goto(f"{server}/")
+    if reference:
+        page.add_style_tag(path=Path(__file__).parents[1] / "static-web" / "reference.css")
+
+    link = page.locator("header .header-title")
+    heading = link.locator("h1")
+    search = page.get_by_role("searchbox", name="Search").first
+    expect(search).to_be_visible()
+    heading.evaluate("el => el.textContent = 'Manuals'")
+    page.evaluate("document.fonts.ready")
+    assert link.evaluate("""link => {
+        const title = document.createRange();
+        title.selectNodeContents(link.querySelector('h1'));
+        const text = title.getBoundingClientRect();
+        const burger = document.querySelector('#toggle-toc-click').getBoundingClientRect();
+        const search = document.querySelector('#search-wrapper').getBoundingClientRect();
+        return burger.right <= text.left && text.right <= search.left &&
+            link.scrollWidth <= link.clientWidth;
+    }""")
+
+    menu = page.locator("#toggle-toc-click")
+    menu.click()
+    expect(page.locator("#toggle-toc")).to_be_checked()
+    menu.click()
+    expect(page.locator("#toggle-toc")).not_to_be_checked()
+
+    check_header_keyboard(page)
+
+
+@pytest.mark.parametrize("width", [701, 1024, 1500])
+def test_header_beside_resizable_contents(page: Page, server: str, width: int):
+    page.set_viewport_size({"width": width, "height": 820})
+    page.goto(f"{server}/")
+    link = page.locator("header .header-title")
+    heading = link.locator("h1")
+    search = page.get_by_role("searchbox", name="Search").first
+    expect(search).to_be_visible()
+    handle = page.locator(".toc-resize-handle")
+    heading.evaluate("el => el.textContent = 'Manuals'")
+    page.evaluate("document.fonts.ready")
+    for key in [None, "Home", "End"]:
+        if key:
+            handle.press(key)
+        assert link.evaluate("""link => {
+            const title = link.getBoundingClientRect();
+            const search = document.querySelector('#search-wrapper').getBoundingClientRect();
+            return title.right <= search.left && link.scrollWidth <= link.clientWidth;
+        }""")
+
+    check_header_keyboard(page)
+
+
+def check_header_keyboard(page: Page):
+    link = page.locator("header .header-title")
+    heading = link.locator("h1")
+    search = page.get_by_role("searchbox", name="Search").first
+    title = "A longer title for a manual with multiple chapters"
+    heading.evaluate("(el, title) => el.textContent = title", title)
+    expect(link).to_have_accessible_name(title)
+    assert link.evaluate("""link =>
+        link.getBoundingClientRect().right <=
+        document.querySelector('#search-wrapper').getBoundingClientRect().left
+    """)
+    link.focus()
+    link.press("ArrowRight")
+    page.wait_for_function("document.querySelector('header .header-title').scrollLeft > 0")
+    page.keyboard.press("Tab")
+    expect(search).to_be_focused()
+    page.keyboard.insert_text("a freely chosen long search query " * 8)
+    assert search.evaluate("""el => {
+        const field = el.getBoundingClientRect();
+        const header = el.closest('header').getBoundingClientRect();
+        const caret = getSelection().getRangeAt(0).getBoundingClientRect();
+        return field.top >= header.top && field.bottom <= header.bottom &&
+            el.scrollLeft > 0 && caret.left >= field.left && caret.right <= field.right;
+    }""")
