@@ -12,11 +12,11 @@ for the hover and the definition of the role name.
 
 The hovers and the definition are the same in both paragraphs. The hover of the label says that the
 label is the name of a footnote or a link reference. The hover of the role name is the role's
-documentation, and its definition is the role's declaration in this file. The highlights of the
-label are its definition and its uses up to and including the paragraph.
+documentation, and its definition is the role's declaration in this file. After synchronization,
+both highlight requests must find the definition and both uses, including the recovered use.
 
-In prior versions of the error recovery, the second paragraph had no hovers, highlights or
-definitions.
+A separate edit checks the highlights at a fixed cursor position before and after the user adds
+a paragraph with an unfinished role.
 -/
 
 open Lean Verso Doc Elab
@@ -35,7 +35,7 @@ def hig : RoleExpanderOf Unit
   | (), contents => do
     let contents ← contents.mapM elabInline
     ``(Verso.Doc.Inline.emph #[$contents,*])
-
+--^ sync
 #doc (TestGenre) "Notes" =>
 
 [park]: https://example.com/park
@@ -51,3 +51,21 @@ We walked to [the park][park] and saw {hig}[a heron] by {hig
                         --^ textDocument/documentHighlight
                                        --^ textDocument/hover
                                        --^ textDocument/definition
+-- RESET
+import Verso
+
+/-!
+The cursor stays on the first use. The new paragraph adds one use before a parse error.
+Wait for each version so the answer includes all the blocks in that version.
+-/
+
+#doc (.none) "Editing a link" =>
+
+[park]: https://example.com/park
+
+We walked to [the park][park].
+                        --^ sync
+                        --^ textDocument/documentHighlight
+                              --⬑ insert: "\n\nWe walked to [the park][park] and saw {hig"
+                        --^ sync
+                        --^ textDocument/documentHighlight
