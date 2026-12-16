@@ -240,3 +240,27 @@ def test_long_words_in_prose(browser, server: str, path: str, selector: str, wor
             assert label.text_content() == original
         finally:
             page.close()
+
+
+def test_custom_code_wrapping(page: Page, server: str):
+    """A manual can include emergency breaks in a table's minimum column widths."""
+    page.set_viewport_size({"width": 320, "height": 844})
+    page.goto(f"{server}/")
+    page.add_style_tag(content="p code { overflow-wrap: anywhere; }")
+    column = page.locator("main .content-wrapper")
+    column.evaluate("""el => {
+        el.innerHTML = `<table><tbody><tr>
+            <td><p><code>Configuration</code></p></td>
+            <td><p><code>DefaultValue</code></p></td>
+            <td><p><code>Documentation</code></p></td>
+        </tr></tbody></table>`;
+    }""")
+    page.evaluate("document.fonts.ready")
+    table = column.locator("table")
+    assert table.evaluate("""table => {
+        const cells = [...table.querySelectorAll("code")];
+        return cells.every(code => getComputedStyle(code).overflowWrap === "anywhere") &&
+            cells.some(code => code.getClientRects().length > 1) &&
+            table.getBoundingClientRect().right <= innerWidth;
+    }""")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
