@@ -307,6 +307,12 @@ main [id] {
         background-color: #aaa8;
         z-index: 9;
     }
+    /* Without the script that makes the background inert, keep covered links
+       out of the tab order. The checkbox outside the header stays reachable. */
+    body:has(#toggle-toc:checked:not([hidden])) > header,
+    #toggle-toc:checked:not([hidden]) ~ .with-toc > main {
+        visibility: hidden;
+    }
     html:has(#toggle-toc:checked) {
         overflow: hidden;
     }
@@ -324,12 +330,14 @@ main [id] {
 
 @media screen and (max-width: 700px) {
     #toc {
-        /* Push the toc off the page on mobile */
+        /* Offscreen links must also leave the tab order and accessibility tree. */
+        visibility: hidden;
         right: 100%;
         transition: transform var(--verso-toc-transition-time) ease;
     }
 
-    #toc:has(#toggle-toc:checked) {
+    body:has(#toggle-toc:checked) #toc {
+        visibility: visible;
         transform: translateX(var(--verso-toc-width));
     }
 }
@@ -427,7 +435,13 @@ main [id] {
 }
 
 
+/* Scroll the focused checkbox into view with its disclosure triangle. */
 #toc .split-toc label.toggle-split-toc {
+    position: relative;
+}
+
+#toc .split-toc label.toggle-split-toc:has(input:focus-visible) {
+    outline: 2px solid currentColor;
 }
 
 #toc .split-toc .title {
@@ -482,7 +496,6 @@ main [id] {
 }
 
 #toc .split-toc > :not(:first-child) {
-    max-height: 0px;
     display: block;
     overflow: hidden;
     /* Line it up with the point of the disclosure triangle */
@@ -490,12 +503,8 @@ main [id] {
 }
 
 #toc .split-toc:has(.toggle-split-toc input[type="checkbox"]:not(:checked)) > :not(:first-child) {
-    padding: 0;
-    margin: 0;
-}
-
-#toc .split-toc:has(.toggle-split-toc input[type="checkbox"]:checked) > :not(:first-child) {
-    max-height: 100%;
+    /* Collapsed links must also leave keyboard and screen reader navigation. */
+    display: none;
 }
 
 #toc .split-toc table {
@@ -624,8 +633,26 @@ main [id] {
 }
 
 @media screen and (max-width: 700px) {
+    /* Without scripts, Space operates the checkbox through its visible label. */
+    #toggle-toc:not([hidden]) {
+        display: block;
+        position: fixed;
+        width: 1px;
+        height: 1px;
+        clip-path: inset(50%);
+    }
+
+    #toggle-toc:focus-visible + label,
+    #toggle-toc-click:focus-visible {
+        outline: 2px solid var(--verso-burger-toc-hidden-color);
+        outline-offset: -2px;
+    }
+
     #toggle-toc-click {
         display: inline-flex;
+        border: none;
+        background: transparent;
+        margin: 0;
         cursor: pointer;
         /* This is the default, but it's needed to make the math work out so nice to be explicit: */
         box-sizing: content-box;
