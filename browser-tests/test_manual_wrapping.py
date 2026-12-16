@@ -211,3 +211,32 @@ def test_output_formats_wrapping(browser, server: str):
                 assert link.evaluate("a => a.matches(':hover')")
         finally:
             page.close()
+
+
+@pytest.mark.parametrize("path, selector, word", [
+    ("releases", "p code", "Verso.Genre.Manual.Markdown.HeaderMapping"),
+    ("Development-Server", "p code", "follow_symlinks_outside_root"),
+    ("Dependencies", ".license-info p", "combobox-autocomplete-both/"),
+])
+def test_long_words_in_prose(browser, server: str, path: str, selector: str, word: str):
+    for scripts in [False, True]:
+        page = browser.new_page(java_script_enabled=scripts, viewport={"width": 360, "height": 844})
+        try:
+            page.goto(f"{server}/{path}/")
+            page.evaluate("document.fonts.ready")
+            label = page.locator("main").locator(selector).filter(has_text=word)
+            original = label.text_content()
+            assert word in original
+            for width in [360, 320, 375, 390, 449, 450, 570, 700, 701, 720, 745, 746, 800, 850, 900]:
+                page.set_viewport_size({"width": width, "height": 844})
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+                assert label.evaluate("""element => {
+                    const column = element.closest("p").getBoundingClientRect();
+                    const range = document.createRange();
+                    range.selectNodeContents(element);
+                    return [...range.getClientRects()].every(r =>
+                        r.left >= column.left - 1 && r.right <= column.right + 1);
+                }"""), width
+            assert label.text_content() == original
+        finally:
+            page.close()

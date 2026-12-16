@@ -940,6 +940,7 @@ main .section-toc a:hover {
    breaks in the minimum widths of navigation buttons. */
 main .section-toc a,
 main .license-info a,
+main .license-info p,
 .prev-next-buttons .local-button .where {
     overflow-wrap: anywhere;
 }
@@ -949,7 +950,8 @@ main .license-info a,
 /* A narrow column can occur at any viewport width, for example beside
    the table of contents. Break long inline identifiers only when necessary. */
 @media screen {
-    .hl.lean.inline {
+    .hl.lean.inline,
+    main p code:not(.block) {
         overflow-wrap: break-word;
     }
 }
