@@ -112,3 +112,47 @@ class TestSearch:
                 - paragraph: Suggestion
             - listitem: Showing 1/1 results""".strip()
         )
+
+    def test_search_after_contents_resize(self, server: str, page: Page):
+        """Releasing the divider must not dismiss a subsequent search."""
+        page.clock.install()
+        page.set_viewport_size({"width": 1024, "height": 800})
+        page.goto(f"{server}/")
+        search = page.get_by_role("searchbox")
+        expect(search).to_be_visible()
+        handle = page.get_by_role("separator", name="Resize table of contents")
+        box = handle.bounding_box()
+        assert box is not None
+        x = box["x"] + box["width"] / 2
+        y = box["y"] + 100
+
+        # Keep the release and the new query together even on a slow test runner.
+        page.clock.pause_at(page.evaluate("Date.now() / 1000 + 60"))
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + 80, y)
+        page.mouse.up()
+        resized = handle.bounding_box()
+        assert resized is not None and resized["x"] > box["x"]
+
+        for leave in ("Escape", "Tab", "click"):
+            search.click()
+            search.fill("Lean")
+            results = page.get_by_role("option").first
+            expect(results).to_be_visible()
+            page.clock.run_for(500)
+            expect(search).to_be_focused()
+            expect(search).to_have_attribute("aria-expanded", "true")
+            expect(results).to_be_visible()
+
+            if leave == "click":
+                handle.click()
+            else:
+                search.press(leave)
+            page.clock.run_for(500)
+            expect(search).to_have_attribute("aria-expanded", "false")
+            expect(results).to_be_hidden()
+            if leave == "Escape":
+                expect(search).to_be_focused()
+            elif leave == "Tab":
+                expect(search).not_to_be_focused()

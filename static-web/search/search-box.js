@@ -1364,7 +1364,8 @@ class SearchBox {
             this.comboboxHasVisualFocus = false;
             this.setCurrentOptionStyle(null);
             this.removeVisualFocusAll();
-            setTimeout(this.close.bind(this, true), 100);
+            // A later close could dismiss a new query started after this release.
+            this.close(true);
         }
     }
 
