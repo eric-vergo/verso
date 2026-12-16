@@ -1,4 +1,4 @@
-window.onload = async () => {
+;(async () => {
     // Don't show hovers inside of closed tactic states
     function blockedByTactic(elem) {
         let parent = elem.parentNode;
@@ -57,6 +57,29 @@ window.onload = async () => {
         return null;
     }
 
+    const tokenSelector =
+        ".hl.lean .const.token, .hl.lean .keyword.token, .hl.lean .literal.token, .hl.lean .option.token, .hl.lean .var.token, .hl.lean .typed.token, .hl.lean .has-info, .hl.lean .tactic, .hl.lean .level-var, .hl.lean .level-const, .hl.lean .level-op, .hl.lean .sort";
+
+    // Tippy attaches its triggers only after the documentation arrives. Remember the
+    // latest trigger while waiting, respecting Escape even within a multi-part token.
+    const pending = new AbortController();
+    const options = { capture: true, signal: pending.signal };
+    let trigger = null;
+    document.addEventListener("mouseover", (event) => {
+        const token = event.target.closest(tokenSelector);
+        if (!token) trigger = null;
+        else if (!token.contains(event.relatedTarget)) trigger = "hover";
+    }, options);
+    document.addEventListener("focusin", (event) => {
+        trigger = event.target.matches(tokenSelector) ? "focus" : null;
+    }, options);
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") trigger = null;
+    }, options);
+
+    // A reader can reach code while other page assets are still loading.
+    await new Promise(resolve => window.addEventListener("load", resolve, { once: true }));
+
     // Binding highlights via event delegation with cached lookups
     const bindingCache = new Map(); // context+binding -> [token elements]
     let highlightedTokens = [];
@@ -110,6 +133,7 @@ window.onload = async () => {
         console.error("Failed to load hover data:", error);
         return null;
     });
+    pending.abort();
     if (!loadedDocData) return;
     const versoDocData = loadedDocData;
 
@@ -281,14 +305,43 @@ window.onload = async () => {
         return tactic && tactic !== el && closedTactics.has(tactic);
     }
 
-    const tokenSelector =
-        ".hl.lean .const.token, .hl.lean .keyword.token, .hl.lean .literal.token, .hl.lean .option.token, .hl.lean .var.token, .hl.lean .typed.token, .hl.lean .has-info, .hl.lean .tactic, .hl.lean .level-var, .hl.lean .level-const, .hl.lean .level-op, .hl.lean .sort";
     tippy(
         Array.from(document.querySelectorAll(tokenSelector)).filter(
             (el) => !isInsideClosedTactic(el),
         ),
         defaultTippyProps,
     );
+
+    let active;
+    if (trigger === "hover" && hoverTarget?.matches(":hover")) {
+        active = innermostShowable(hoverTarget);
+    } else if (trigger === "focus" && document.activeElement?.matches(tokenSelector)) {
+        active = document.activeElement;
+    }
+    if (active && showsContent(active)) {
+        const tip = active._tippy;
+        const { followCursor, onMount, onHidden, onDestroy } = tip.props;
+        const dismiss = (event) => {
+            if (event.key === "Escape") tip.hide();
+        };
+        // Without a trigger event Tippy has no cursor coordinates. Anchor this
+        // show to the token, then resume normal cursor positioning.
+        tip.setProps({
+            onMount() {
+                document.addEventListener("keydown", dismiss);
+            },
+            onDestroy() {
+                document.removeEventListener("keydown", dismiss);
+            },
+            followCursor: false,
+            onHidden(inst) {
+                document.removeEventListener("keydown", dismiss);
+                onHidden(inst);
+                inst.setProps({ followCursor, onMount, onHidden, onDestroy });
+            },
+        });
+        tip.show();
+    }
 
     // Create/destroy token tippys when tactic checkbox toggles
     const tacticTippySelector =
@@ -321,4 +374,4 @@ window.onload = async () => {
                 }, 0);
             });
     });
-};
+})();
