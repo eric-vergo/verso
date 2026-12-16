@@ -144,7 +144,10 @@ main section > dl:not([class]) > dd {
         padding: 0;
     }
 
-    main section > pre, main section > pre:not([class]), main section > pre code {
+    main section > pre:not([class]),
+    main section > pre.hl.lean,
+    main section > pre code.hl.lean,
+    main section > pre:not([class]) code {
         white-space: pre-wrap;
         overflow-wrap: anywhere;
         overflow: visible;
