@@ -48,7 +48,8 @@ async function check(browser, options) {
     try {
         await exercise(browser, options);
     } catch (error) {
-        throw new Error(`Search failed with ${JSON.stringify(options)}`, { cause: error });
+        const details = options.broad ? { broad: true, fullPage: options.fullPage } : options;
+        throw new Error(`Search failed with ${JSON.stringify(details)}`, { cause: error });
     }
 }
 
@@ -64,6 +65,8 @@ async function exercise(browser, options) {
     let release;
     const pending = new Promise(resolve => { release = resolve; });
     let requests = 0;
+    let buckets = 0;
+    const { fault, action } = options;
     await page.route("**/*", async route => {
         const url = route.request().url();
         if (!url.startsWith(root)) return route.abort();
@@ -81,7 +84,7 @@ async function exercise(browser, options) {
             if (badConfig) return route.fulfill({ json: { domains: null } });
             return route.fulfill({ json: {
                 domains: { demo: { displayName: "Documentation", className: "demo", searchables: { kind: "names" } } },
-                priorities: {}, customDomains: false, searchPagePath: "/find/",
+                priorities: {}, customDomains: false, searchPagePath: action ? null : "/find/",
             } });
         }
         if (path === "xref.json") {
@@ -93,6 +96,17 @@ async function exercise(browser, options) {
             return route.fulfill({ json: { index: index.toJSON(), version: badVersion ? null : "demo" } });
         }
         if (text && path === `search/searchIndex_${bucket}.demo.json`) {
+            if (action) await pending;
+            if (++buckets === 1) {
+                if (fault === "missing") return route.fulfill({ status: 404 });
+                if (fault === "invalid") {
+                    return route.fulfill({ json: { [doc.id]: { ...doc, context: null } } });
+                }
+                if (fault === "unmatched") {
+                    const other = { ...doc, header: "Other", contents: "Unrelated" };
+                    return route.fulfill({ json: { [doc.id]: other } });
+                }
+            }
             return route.fulfill({ json: { [doc.id]: doc } });
         }
         return route.fulfill({ status: 404, body: "missing" });
@@ -107,7 +121,24 @@ async function exercise(browser, options) {
         release();
     }
     const hasText = text && engine && !badVersion;
-    if ((badConfig || xref.status || xref.json !== names) && !hasText) {
+    if (options.submit) {
+        await box.focus();
+        await page.keyboard.insertText("Demo.beta");
+        await page.getByRole("option").waitFor();
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("Enter");
+        await page.waitForURL(root + "find/?q=Demo.beta");
+        await page.locator(".search-result-link").waitFor();
+    } else if (options.broad) {
+        await box.focus();
+        await page.keyboard.insertText("Group");
+        const summary = fullPage ? "225 results" : "Showing 30 from the top 30 matches";
+        await page.getByText(summary, { exact: true }).waitFor();
+        assert.equal(await page.locator(".search-result-link").count(), fullPage ? 225 : 30);
+    } else if (fault || action) {
+        await checkBucket(page, options, release);
+        assert.ok(buckets > 0);
+    } else if ((badConfig || xref.status || xref.json !== names) && !hasText) {
         await status.getByText(/Search unavailable/).waitFor();
         assert.equal(await box.count(), 0);
         assert.equal(await page.locator('[contenteditable], .search-result-link').count(), 0);
@@ -137,7 +168,8 @@ async function exercise(browser, options) {
         const link = page.locator(".search-result-link");
         await link.waitFor();
         assert.equal(await link.count(), 1);
-        if (fullPage) {
+        if (options.pointer) await link.click();
+        else if (fullPage) {
             await link.press("Enter");
         } else {
             await page.keyboard.press("ArrowDown");
@@ -146,8 +178,87 @@ async function exercise(browser, options) {
         await page.waitForURL(root + (hasText ? "ch/?terms=Calculus#text" : "ch/#Demo.%CE%B2"));
     }
     assert.deepEqual(errors, []);
-    assert.equal(requests, 1);
+    assert.equal(requests, options.submit ? 2 : 1);
     await page.close();
+}
+
+// Use a single insertion to avoid warming a bucket with a prefix of the query.
+async function checkBucket(page, { fullPage, fault, action, retry, xref }, release) {
+    const box = page.getByRole("searchbox");
+    const rows = page.locator(".search-result-link");
+    const status = page.locator(fullPage ? "#search-page-count" : ".more-results");
+    const request = page.waitForRequest("**/searchIndex_*.json");
+    await box.focus();
+    await page.keyboard.insertText("Calculus");
+    await request;
+    if (action) {
+        // A working name must already be selectable while the text request is withheld.
+        await rows.waitFor();
+        if (action === "clear") await box.clear();
+        else if (action === "miss") await page.keyboard.insertText("xyz");
+        else if (action === "new") await box.fill("Different");
+        else await page.keyboard.press(action);
+        if (fullPage) assert.equal(await rows.filter({ hasText: "Calculus" }).count(), 0);
+        const response = page.waitForResponse("**/searchIndex_*.json");
+        release();
+        await (await response).finished();
+        await page.evaluate(() => new Promise(done =>
+            requestAnimationFrame(() => requestAnimationFrame(done))));
+        if (["Tab", "Escape", "Enter"].includes(action)) {
+            assert.equal(await box.getAttribute("aria-expanded"), "false");
+            assert.equal(await page.locator(".full-text").count(), 0);
+            if (action === "Tab") assert.equal(await page.evaluate(() => document.activeElement.tagName), "A");
+            return;
+        }
+        if (action === "new") {
+            await rows.getByText("Different", { exact: false }).first().waitFor();
+            assert.equal(await rows.count(), 1);
+            return;
+        }
+        if (action === "clear" || action === "miss") {
+            if (fullPage) await status.filter({ hasText: /0 results|Type a query/ }).waitFor();
+            assert.equal(await rows.count(), 0);
+            if (!fullPage) {
+                if (action === "clear") assert.equal(await box.getAttribute("aria-expanded"), "false");
+                await page.keyboard.press("ArrowDown");
+                assert.equal(await box.getAttribute("aria-activedescendant"), "");
+                await page.keyboard.press("Enter");
+                assert.equal(page.url(), root + "start/");
+            }
+            return;
+        }
+        await rows.nth(1).waitFor();
+        const active = await box.getAttribute("aria-activedescendant");
+        assert.equal(active, await page.locator("li.demo").getAttribute("id"));
+        await page.keyboard.press("Enter");
+    } else {
+        const expected = fault === "unmatched"
+            ? (fullPage ? "1 result" : "Showing 1/1 results")
+            : xref.status ? "Results unavailable."
+            : (fullPage ? "1 result. Some results unavailable." : "Showing 1. Some results unavailable.");
+        await status.filter({ hasText: expected }).waitFor();
+        assert.equal(await status.textContent(), expected);
+        assert.equal(await rows.count(), xref.status ? 0 : 1);
+        if (retry) {
+            await box.clear();
+            await page.keyboard.insertText("Calculus");
+            await rows.nth(1).waitFor();
+            await status.filter({ hasText: fullPage ? "2 results" : "Showing 2/2 results" }).waitFor();
+            if (fullPage) {
+                await page.getByLabel("Full-text").uncheck();
+                await status.filter({ hasText: "1 of 2 results" }).waitFor();
+                assert.equal(await rows.count(), 1);
+            }
+            return;
+        }
+        if (xref.status) return;
+        if (fullPage) await rows.press("Enter");
+        else {
+            await page.keyboard.press(fault === "invalid" ? "ArrowUp" : "ArrowDown");
+            await page.keyboard.press("Enter");
+        }
+    }
+    await page.waitForURL(root + "ch/#Demo.%CE%B2");
 }
 
 (async () => {
@@ -156,8 +267,27 @@ async function exercise(browser, options) {
         args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"],
     });
     try {
+        await check(browser, { fullPage: false, xref: { json: names }, submit: true });
+        await check(browser, { fullPage: false, xref: { json: names }, pointer: true });
         const missing = { status: 404, body: "missing" };
         for (const fullPage of [false, true]) {
+            const contents = Object.fromEntries(Array.from({ length: 225 }, (_, i) =>
+                [`Group${i}`, [{ address: "/ch/", id: String(i) }]]));
+            await check(browser, { fullPage, broad: true, xref: { json: { demo: { contents } } } });
+            const mixed = { fullPage, text: true, xref: { json: { demo: { contents: {
+                Calculus: names.demo.contents["Demo.beta"],
+                Different: [{ address: "/ch/", id: "other" }],
+            } } } } };
+            for (const fault of ["missing", "invalid", "unmatched"]) {
+                await check(browser, { ...mixed, fault });
+                if (fault !== "unmatched") {
+                    await check(browser, { ...mixed, fault, xref: missing });
+                    await check(browser, { ...mixed, fault, retry: true });
+                }
+            }
+            const actions = ["clear", "miss", "new"];
+            if (!fullPage) actions.push("Tab", "Escape", "Enter", "ArrowDown");
+            for (const action of actions) await check(browser, { ...mixed, action });
             for (const xref of [
                 missing, { abort: true }, { status: 404, json: names }, { body: "{" }, { body: "null" },
                 { json: {} }, { json: { demo: { contents: { Broken: [{}] } } } },
