@@ -302,6 +302,7 @@ def Toc.localHtml (path : Path) (toc : Toc) (localItems : Array Html) : Html := 
 where
   splitTocWrapper (isTop isOpen thisPage : Bool) (chapterId : String) («section» : Html) (title : Html) (children : Option Html) :=
     let toggleId := s!"--verso-manual-toc-{chapterId}"
+    let titleId := s!"--verso-manual-title-{chapterId}"
     let «class» := if isTop then "split-toc book" else "split-toc"
     let checked := if isOpen then #[("checked", "checked")] else #[]
     Hoist.suppress "margin" html%{
@@ -316,12 +317,13 @@ where
                   type="checkbox"
                   class="toggle-split-toc"
                   id={toggleId}
+                  aria-labelledby={titleId}
                   {...checked}/>
               </label>
             }
           }
           {«section»}
-          <span class={if thisPage && !isTop then "current" else ""}>
+          <span id={titleId} class={if thisPage && !isTop then "current" else ""}>
             {if isTop then "Table of Contents" else title}
           </span>
         </div>
@@ -493,6 +495,7 @@ public def page
             <a href={if let some dest := logoLink then dest else "/"} class="header-title"><h1>{bookTitle}</h1></a>
           </div>
         </header>
+        <input type="checkbox" id="toggle-toc" aria-label="Table of contents" aria-controls="toc" />
         <label for="toggle-toc" id="toggle-toc-click">
           <span class="line line1"/>
           <span class="line line2"/>
@@ -501,7 +504,6 @@ public def page
         <div class="with-toc">
           <div class="toc-backdrop"></div>
           <nav id="toc">
-            <input type="checkbox" id="toggle-toc" />
             <div class="first">
               <a href={if let some dest := logoLink then dest else "/"} class="toc-title"><h1>{bookTitle}</h1></a>
               {toc.localHtml path localItems}
