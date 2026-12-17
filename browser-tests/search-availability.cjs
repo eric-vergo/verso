@@ -2,8 +2,10 @@
  * Released under Apache 2.0 license as described in the file LICENSE.
  * Authors: Eric Vergo, GPT-6.3 Astra (OpenAI)
  *
- * From the repository root with Node, the playwright package and its Chromium installed, run
+ * From the repository root with Node, the playwright package and its Chromium and WebKit installed,
+ * run
  *     node browser-tests/search-availability.cjs
+ * The checks run in both engines, or in those named as arguments (`chromium`, `webkit`).
  * For a separate Playwright installation set NODE_PATH to its node_modules directory.
  * To use another Chromium executable set CHROME to its full path. No server or build is needed.
  * The fixture intercepts every request, including navigation under a nested site root.
@@ -11,7 +13,7 @@
 const assert = require("node:assert/strict");
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
-const { chromium } = require("playwright");
+const playwright = require("playwright");
 const elasticlunr = require("../vendored-js/elasticlunr/elasticlunr.min.js");
 
 const root = "https://example.invalid/book/";
@@ -71,6 +73,10 @@ async function exercise(browser, options) {
         const url = route.request().url();
         if (!url.startsWith(root)) return route.abort();
         const path = new URL(url).pathname.slice(new URL(root).pathname.length);
+        if (options.badBox && path.endsWith("unicode-input-component.min.js")) {
+            return route.fulfill({ contentType: "text/javascript", body:
+                "export class InputAbbreviationRewriter { constructor() { throw new Error('refused'); } }" });
+        }
         if (assets.has(path)) {
             return route.fulfill({ contentType: "text/javascript", body: assets.get(path) });
         }
@@ -138,10 +144,10 @@ async function exercise(browser, options) {
     } else if (fault || action) {
         await checkBucket(page, options, release);
         assert.ok(buckets > 0);
-    } else if ((badConfig || xref.status || xref.json !== names) && !hasText) {
+    } else if (options.badBox || (badConfig || xref.status || xref.json !== names) && !hasText) {
         await status.getByText(/Search unavailable/).waitFor();
         assert.equal(await box.count(), 0);
-        assert.equal(await page.locator('[contenteditable], .search-result-link').count(), 0);
+        assert.equal(await page.locator('[contenteditable], #search-wrapper, .search-result-link').count(), 0);
         await page.getByRole("link", { name: "Chapter" }).press("Enter");
         await page.waitForURL(root + "ch/");
     } else {
@@ -150,6 +156,9 @@ async function exercise(browser, options) {
         if (delay) assert.equal(await page.evaluate(() => document.activeElement.tagName), "A");
         if (fullPage && !delay) {
             assert.equal(await box.evaluate(el => el === document.activeElement), !query);
+        }
+        if (query && !fullPage && !delay) {
+            assert.equal(await page.evaluate(() => document.activeElement.tagName), "BODY");
         }
         if (query) {
             assert.equal(await box.evaluate(el => el.value ?? el.textContent), query);
@@ -207,7 +216,11 @@ async function checkBucket(page, { fullPage, fault, action, retry, xref }, relea
         if (["Tab", "Escape", "Enter"].includes(action)) {
             assert.equal(await box.getAttribute("aria-expanded"), "false");
             assert.equal(await page.locator(".full-text").count(), 0);
-            if (action === "Tab") assert.equal(await page.evaluate(() => document.activeElement.tagName), "A");
+            if (action === "Tab") {
+                // In WebKit the Tab key leaves the box but passes over links by default.
+                const webkit = page.context().browser().browserType().name() === "webkit";
+                assert.equal(await page.evaluate(() => document.activeElement.tagName), webkit ? "BODY" : "A");
+            }
             return;
         }
         if (action === "new") {
@@ -261,11 +274,11 @@ async function checkBucket(page, { fullPage, fault, action, retry, xref }, relea
     await page.waitForURL(root + "ch/#Demo.%CE%B2");
 }
 
-(async () => {
-    const browser = await chromium.launch({
+async function checkEngine(engine) {
+    const browser = await playwright[engine].launch(engine === "chromium" ? {
         headless: true, executablePath: process.env.CHROME,
         args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"],
-    });
+    } : { headless: true });
     try {
         await check(browser, { fullPage: false, xref: { json: names }, submit: true });
         await check(browser, { fullPage: false, xref: { json: names }, pointer: true });
@@ -306,9 +319,16 @@ async function checkBucket(page, { fullPage, fault, action, retry, xref }, relea
             await check(browser, { fullPage, xref: { json: names }, text: true });
         }
         await check(browser, { fullPage: false, xref: { json: names }, query: "Demo.beta" });
+        await check(browser, { fullPage: false, xref: { json: names }, query: "Demo.beta", delay: true });
+        await check(browser, { fullPage: false, xref: { json: names }, text: true, badBox: true });
         await check(browser, { fullPage: true, xref: missing, text: true, query: "Calculus" });
-        console.log("Search availability checks passed");
+        console.log(`Search availability checks passed in ${engine}`);
     } finally {
         await browser.close();
     }
+}
+
+(async () => {
+    const engines = process.argv.slice(2);
+    for (const engine of engines.length ? engines : ["chromium", "webkit"]) await checkEngine(engine);
 })();
